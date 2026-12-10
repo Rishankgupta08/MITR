@@ -758,7 +758,7 @@
         </thead>
         <tbody>
           {% for task in tasks %}
-          <tr>
+          <tr class="task-row" data-href="{% url 'task_view' task.id %}" style="cursor: pointer;">
             <td>{{task.task_id}}</td>
             <td>{{ task.title|slice:":10" }}...</td>
             <td>{{ task.client_company }}</td>
@@ -997,8 +997,8 @@
     const sidebar = document.querySelector('.sidebar');
     const dashboard = document.querySelector('.dashboard');
     const collapseBtn = document.querySelector('.collapse-btn');
-    const collapseIcon = collapseBtn.querySelector('i');
-    const collapseText = collapseBtn.querySelector('span');
+    const collapseIcon = collapseBtn ? collapseBtn.querySelector('i') : null;
+    const collapseText = collapseBtn ? collapseBtn.querySelector('span') : null;
     const addTaskBtn = document.querySelector('.add-task-btn');
     const popup = document.getElementById('addTaskPopup');
     const taskForm = document.getElementById('taskForm');
@@ -1042,18 +1042,20 @@
         }
     });
 
-    document.getElementById('addEmployeeForm').addEventListener('submit', function (e) {
-        const employeeName = document.getElementById('name').value.trim();
-        const employeeEmail = document.getElementById('email').value.trim();
-        const employeeRole = document.getElementById('phone_number').value.trim();
+    if (addEmployeeForm) {
+        addEmployeeForm.addEventListener('submit', function (e) {
+            const employeeName = document.getElementById('name').value.trim();
+            const employeeEmail = document.getElementById('email').value.trim();
+            const employeeRole = document.getElementById('phone_number').value.trim();
 
-        if (!employeeName || !employeeEmail || !employeeRole) {
-            document.getElementById('employeeError').innerText = ' ';
-            return;
-        }
+            if (!employeeName || !employeeEmail || !employeeRole) {
+                document.getElementById('employeeError').innerText = ' ';
+                return;
+            }
 
-        closeAddEmployeePopup();
-    });
+            closeAddEmployeePopup();
+        });
+    }
 
     // FUNCTIONS----------------------------------------------------------------------------------------
 
@@ -1141,6 +1143,17 @@
         }, duration);
     }
   
+    // Click anywhere on a task row to open that task
+    document.addEventListener('click', function(event) {
+        const row = event.target.closest('tr.task-row');
+        if (!row) return;
+        if (event.target.closest('a, button, input, select, textarea, form')) return;
+        const href = row.getAttribute('data-href');
+        if (href) {
+            window.location.href = href;
+        }
+    });
+
     // Keyboard support: Escape key closes active popup
     document.addEventListener('keydown', function(event) {
         if (event.key === 'Escape' || event.key === 'Esc') {
