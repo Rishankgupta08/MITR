@@ -657,21 +657,36 @@ def summary_report(request):
             employee = None
             print(f"No employee record found for user: {user_email}")
 
-    selected_date_str = request.GET.get('date') or datetime.now().strftime('%Y-%m-%d')
+    today = datetime.now().date()
+    start_date_str = request.GET.get('start_date')
+    end_date_str = request.GET.get('end_date')
+    selected_date_str = request.GET.get('date') or today.strftime('%Y-%m-%d')
     report_type = request.GET.get('report_type') or request.GET.get('filter', 'daily')
     status_filter = request.GET.get('status_filter') or request.GET.get('status', 'all')
 
     selected_date = datetime.strptime(selected_date_str, '%Y-%m-%d').date()
 
-    if report_type == 'weekly':
+    if start_date_str and end_date_str:
+        start_date = datetime.strptime(start_date_str, '%Y-%m-%d').date()
+        end_date = datetime.strptime(end_date_str, '%Y-%m-%d').date()
+    elif start_date_str:
+        start_date = datetime.strptime(start_date_str, '%Y-%m-%d').date()
+        end_date = start_date
+    elif end_date_str:
+        end_date = datetime.strptime(end_date_str, '%Y-%m-%d').date()
+        start_date = end_date
+    elif report_type == 'weekly':
         start_date = selected_date - timedelta(days=selected_date.weekday())
         end_date = start_date + timedelta(days=6)
     elif report_type == 'monthly':
         start_date = selected_date.replace(day=1)
         end_date = (start_date + timedelta(days=32)).replace(day=1) - timedelta(days=1)
-    else:  # Daily
+    else:  # Daily / default
         start_date = selected_date
         end_date = selected_date
+
+    if start_date > end_date:
+        start_date, end_date = end_date, start_date
 
     tasks = get_filtered_tasks(
         company=company,
@@ -684,6 +699,8 @@ def summary_report(request):
         'tasks': tasks,
         'all_tasks': tasks,
         'selected_date': selected_date,
+        'start_date': start_date,
+        'end_date': end_date,
         'report_type': report_type,
         'status_filter': status_filter,
         'is_employee': is_employee,
@@ -703,12 +720,23 @@ def remove_timezone_from_datetime(dt):
 @coordinator_or_admin_required
 def download_summary_report(request, date=None, report_type='daily', status_filter='all'):
     company, _ = get_active_company(request)
-    date_str = date or request.GET.get('date') or datetime.now().strftime('%Y-%m-%d')
-    report_type = request.GET.get('report_type') or request.GET.get('filter') or report_type
-    status_filter = request.GET.get('status_filter') or request.GET.get('status') or status_filter
+    start_date_str = request.POST.get('start_date') or request.GET.get('start_date')
+    end_date_str = request.POST.get('end_date') or request.GET.get('end_date')
+    date_str = date or request.POST.get('date') or request.GET.get('date') or datetime.now().strftime('%Y-%m-%d')
+    report_type = request.POST.get('report_type') or request.GET.get('report_type') or request.GET.get('filter') or report_type
+    status_filter = request.POST.get('status_filter') or request.GET.get('status_filter') or request.GET.get('status') or status_filter
     selected_date = datetime.strptime(date_str, '%Y-%m-%d').date()
 
-    if report_type == 'weekly':
+    if start_date_str and end_date_str:
+        start_date = datetime.strptime(start_date_str, '%Y-%m-%d').date()
+        end_date = datetime.strptime(end_date_str, '%Y-%m-%d').date()
+    elif start_date_str:
+        start_date = datetime.strptime(start_date_str, '%Y-%m-%d').date()
+        end_date = start_date
+    elif end_date_str:
+        end_date = datetime.strptime(end_date_str, '%Y-%m-%d').date()
+        start_date = end_date
+    elif report_type == 'weekly':
         start_date = selected_date - timedelta(days=selected_date.weekday())
         end_date = start_date + timedelta(days=6)
     elif report_type == 'monthly':
@@ -718,11 +746,14 @@ def download_summary_report(request, date=None, report_type='daily', status_filt
         start_date = selected_date
         end_date = selected_date
 
+    if start_date > end_date:
+        start_date, end_date = end_date, start_date
+
     tasks = get_filtered_tasks(company, start_date, end_date, status_filter)
 
     # Create an in-memory output file for the new workbook.
     output = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    output['Content-Disposition'] = f'attachment; filename="summary_report_{date_str}_{report_type}_{status_filter}.xlsx"'
+    output['Content-Disposition'] = f'attachment; filename="summary_report_{start_date}_to_{end_date}_{status_filter}.xlsx"'
 
     # Create an Excel workbook and worksheet
     workbook = xlsxwriter.Workbook(output, {'in_memory': True})

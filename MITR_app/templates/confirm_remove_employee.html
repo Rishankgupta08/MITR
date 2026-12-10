@@ -1,3 +1,4 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -47,8 +48,9 @@
             color: #000;
         }
     </style>
+    <link rel="stylesheet" href="{% static 'mitr-theme.css' %}">
 </head>
-<body>
+<body class="mitr-centered-page">
     <div class="container">
         <h2>Confirm Removal</h2>
         <p>Are you sure you want to remove {{employee.name}}?</p>

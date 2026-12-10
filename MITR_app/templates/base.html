@@ -1,3 +1,4 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -8,87 +9,9 @@
   <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&display=swap" rel="stylesheet">
-
-  <style>
-    body {
-      margin: 0;
-      font-family: 'Google Sans', sans-serif;
-    }
-
-    .sidebar {
-      display: flex;
-      flex-direction: column;
-      width: 200px;
-      height: 100%;
-      background-color: #333;
-      color: #fff;
-      padding: 20px;
-      box-sizing: border-box;
-      position: fixed;
-      left: 0;
-      top: 0;
-      transition: width 0.3s ease;
-      z-index: 1000;
-    }
-
-    .sidebar-link {
-      text-decoration: none;  
-    }
-
-    .sidebar.collapsed {
-      width: 80px;
-    }
-
-    .sidebar-btn {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      width: 100%;
-      height: 70px;
-      background-color: transparent;
-      border: none;
-      color: #fff;
-      padding: 0 10px;
-      font-size: 15px;
-      cursor: pointer;
-      transition: background-color 0.3s ease;
-      font-family: 'Google Sans', sans-serif;
-    }
-
-    .sidebar-btn:hover {
-      background-color: #444;
-    }
-
-    .sidebar-btn i {
-      margin-right: 10px;
-      font-size: 20px;
-      width: 30px;
-    }
-
-    .sidebar-btn span {
-      margin-left: auto;
-      text-align: right;
-      white-space: normal;
-    }
-
-    .sidebar.collapsed .sidebar-btn span {
-      display: none;
-    }
-
-    .version-text {
-      margin-top: auto;
-      display: none;
-      text-align: center;
-      font-size: 14px;
-      color: #fff;
-    }
-
-    .sidebar:not(.collapsed) .version-text {
-      display: block;
-    }
-  </style>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   {% block extra_css %}{% endblock %}
+  <link rel="stylesheet" href="{% static 'mitr-theme.css' %}">
 </head>
 <body>
   {% include 'partials/sidebar.html' %}
@@ -133,6 +56,21 @@
           }
         });
       }
+
+      // Immediate navigation with instant active-tab feedback
+      document.querySelectorAll('.sidebar-link').forEach(link => {
+        link.addEventListener('click', function(e) {
+          if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || link.target === '_blank') {
+            return;
+          }
+          const href = link.getAttribute('href');
+          if (!href || href === '#' || link.classList.contains('active')) {
+            return;
+          }
+          document.querySelectorAll('.sidebar-link.active').forEach(el => el.classList.remove('active'));
+          link.classList.add('active');
+        });
+      });
     });
   </script>
   {% block extra_js %}{% endblock %}
