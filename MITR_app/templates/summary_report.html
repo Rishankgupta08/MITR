@@ -318,7 +318,7 @@
                     </thead>
                     <tbody>
                         {% for task in all_tasks %}
-                        <tr>
+                        <tr class="task-row" data-href="{% url 'task_view' task.id %}" style="cursor: pointer;">
                             <td>{{ task.task_id }}</td>
                             <td>{{ task.title|slice:":8" }}...</td>
                             <td>{{ task.description|slice:":10" }}...</td>
@@ -354,6 +354,14 @@
 {% block extra_js %}
 <script>
         
+        document.addEventListener('click', function(event) {
+            const row = event.target.closest('tr.task-row');
+            if (!row) return;
+            if (event.target.closest('a, button, input, select, textarea, form')) return;
+            const href = row.getAttribute('data-href');
+            if (href) window.location.href = href;
+        });
+
         function logout() {
             window.location.href = "{% url 'logout' %}";
         }
