@@ -1,431 +1,346 @@
 {% load static %}
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Login - Task Management System</title>
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.3/css/all.min.css">
-  <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&display=swap" rel="stylesheet">
   <style>
-    body {
-      margin: 0;
-      font-family: 'Google Sans', sans-serif; /* Apply Google Sans to the body */
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      height: 100vh;
-      background-image: url('{% static "cloudy_mountains.jpg" %}'); /* Replace with your live wallpaper URL */
-      background-size: cover;
-      background-position: center;
-    }
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;background:#172127;color:#253238;font-family:Arial,Helvetica,sans-serif;display:grid;place-items:center;padding:24px}
+    .frame{width:min(1420px,100%);min-height:min(850px,calc(100vh - 48px));display:grid;grid-template-columns:1fr 1fr;background:#fff;overflow:hidden;box-shadow:0 20px 70px #08131870}
+    .visual{position:relative;background:#f3f8f9;overflow:hidden;padding:35px 42px}
+    .brand{display:flex;align-items:center;gap:14px;color:#19677b}
+    .mark{width:44px;height:50px;border:2px solid #19677b;border-radius:12px 12px 15px 15px;display:grid;place-items:center;font-size:27px;font-weight:700;transform:rotate(-3deg)}
+    .brand-name{font-size:18px;letter-spacing:3px;font-weight:700}
+    .caption{font-size:12px;letter-spacing:1.2px;color:#64818a;margin-top:4px}
+    .art{position:absolute;width:min(84%,580px);height:auto;left:50%;top:53%;transform:translate(-50%,-50%)}
+    .right{display:flex;justify-content:center;align-items:center;padding:55px clamp(30px,7vw,105px)}
+    .form-wrap{width:min(100%,490px)}
+    h1{font-size:30px;line-height:1.25;margin:0 0 12px;font-weight:700;color:#20282b}
+    .intro{font-size:15px;color:#596467;line-height:1.55;margin:0 0 35px}
+    .view{display:none}
+    .view.active{display:block;animation:fade .22s ease}
+    @keyframes fade{from{opacity:.3;transform:translateY(5px)}to{opacity:1;transform:none}}
+    .choice{display:flex;gap:12px;margin-top:24px}
+    .btn{width:100%;min-height:48px;border:0;border-radius:4px;background:#087d96;color:white;font-weight:600;font-size:15px;cursor:pointer;transition:background .2s}
+    .btn:hover{background:#06657a}
+    .btn.outline{background:white;color:#08758a;border:1px solid #82aeb8}
+    .btn.outline:hover{background:#f2f8f9}
+    .back{border:0;background:none;color:#147389;cursor:pointer;padding:0;margin:0 0 25px;font:inherit;font-size:14px}
+    .back:hover{text-decoration:underline}
+    .fields{display:grid;gap:18px}
+    .field label{display:block;font-size:14px;font-weight:600;margin-bottom:9px;color:#303a3d}
+    .input,select{width:100%;height:45px;padding:0 14px;border:1px solid #dfe4e5;border-radius:3px;background:#fff;color:#333;font-size:14px;outline:none}
+    .input:focus,select:focus{border-color:#4b9baa;box-shadow:0 0 0 2px #087d961c}
+    .input::placeholder{color:#9da7a9}
+    .password{position:relative}
+    .password .input{padding-right:48px}
+    .eye{position:absolute;right:12px;top:50%;transform:translateY(-50%);background:none;border:0;color:#798486;font-size:18px;cursor:pointer}
+    .meta{display:flex;align-items:center;justify-content:space-between;margin:16px 0 28px;font-size:13px}
+    .remember{display:flex;align-items:center;gap:8px;color:#4c5659}
+    .remember input{accent-color:#087d96}
+    .forgot{color:#13758a;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+    .submit{width:100%;height:48px}
+    .foot{text-align:center;margin:23px 0 0;color:#7d8789;font-size:13px}
+    .foot a{color:#14788d;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+    .hint{font-size:11px;line-height:1.45;color:#778386;margin:7px 0 0}
+    .register-wrap{max-height:calc(100vh - 90px);overflow:auto;padding-right:4px}
+    .register-wrap .fields{gap:13px}
+    .register-wrap h1{margin-bottom:7px}
+    .register-wrap .intro{margin-bottom:22px}
+    .register-wrap .back{margin-bottom:18px}
+    .note{font-size:11px;color:#7b8588;margin:12px 0 0}
+    .error-banner{margin-bottom:16px;padding:11px 14px;border-radius:5px;background:rgba(220,38,38,.12);border:1px solid rgba(220,38,38,.35);color:#991b1b;font-size:13px;line-height:1.45}
+    .inline-error{color:#b91c1c;font-size:12px;margin:6px 0 0;line-height:1.4}
+    .brand{flex-direction:column;align-items:flex-start;gap:8px}
+    .mark{width:auto;height:38px;padding:0 14px;font-size:16px;letter-spacing:2px;transform:none;border-radius:10px}
+    .brand-name{font-size:15px;letter-spacing:1.4px}
+    @media(max-width:780px){body{padding:0;background:#fff}.frame{min-height:100vh;display:flex;flex-direction:column}.visual{height:180px;flex:none;padding:22px 24px}.mark{width:37px;height:42px;font-size:22px}.brand-name{font-size:15px}.art{width:190px;height:140px;left:auto;right:18px;top:55%;transform:translateY(-50%);opacity:.9}.right{padding:42px 26px 55px}.form-wrap{max-width:480px}.register-wrap{max-height:none;overflow:visible}.choice{flex-direction:column}}
+    @media(prefers-reduced-motion:reduce){.view.active{animation:none}}
 
-    .login-container {
-      display: flex;
-      background-color: rgba(0, 0, 0, 0.3); /* Semi-transparent background for contrast */
-      backdrop-filter: blur(5px); /* Apply blur effect */
-      border-radius: 10px;
-      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
-      width: 600px; /* Fixed width */
-      height: 420px; /* Fixed height */
-      overflow: hidden; /* Ensure no overflow */
-      position: relative; /* For positioning the sliding panel */
-    }
+    /* Minimal, muted finish */
+    body{font-family:Inter,"Segoe UI",system-ui,-apple-system,sans-serif;background:#202827;color:#2e3834;font-weight:400;letter-spacing:.005em}
+    .frame{box-shadow:0 18px 58px rgba(20,31,27,.24);background:#f6f6f2}
+    .visual{background:#e9efeb}.brand{color:#456e5d}.mark{border-color:#6d8b7b;color:#456e5d;border-radius:12px;font-weight:600}.brand-name{font-size:15px;letter-spacing:2px;font-weight:600}.caption{font-size:10px;letter-spacing:1px;color:#788c81}.art{width:min(80%,530px);filter:saturate(.72);transition:transform .8s cubic-bezier(.2,.7,.2,1),opacity .8s ease;animation:artFloat 9s ease-in-out infinite alternate}@keyframes artFloat{from{transform:translate(-50%,-50%) translateY(0)}to{transform:translate(-50%,-50%) translateY(-5px)}}.right{background:#f8f8f5}h1{font-size:27px;letter-spacing:-.35px;font-weight:600;color:#303936}.intro{font-size:14px;color:#737d78;line-height:1.7}.btn{border-radius:6px;font-size:14px;font-weight:500;transition:background-color .28s ease,color .28s ease,border-color .28s ease,transform .35s cubic-bezier(.2,.7,.2,1),box-shadow .35s ease}.btn:hover{transform:translateY(-1px);box-shadow:0 5px 14px #253c3210}.btn:not(.outline){background:#648575;color:#fff}.btn:not(.outline):hover{background:#547765}.btn.outline{color:#557766;border-color:#b8c6be;background:#f8f8f5}.btn.outline:hover{background:#edf2ee}.back{color:#648575;transition:color .25s ease}.fields{gap:17px}.field label{font-size:13px;font-weight:500;color:#48534e}.input,select{height:46px;border-color:#dce2de;border-radius:5px;background:#fff;font-family:inherit;font-size:14px;color:#35403a;transition:border-color .3s ease,box-shadow .3s ease}.input:focus,select:focus{border-color:#8eaa9a;box-shadow:0 0 0 3px rgba(100,133,117,.10)}.input::placeholder{color:#a7afaa}.eye{color:#85918a}.meta{font-size:12px;color:#68746d}.remember{font-weight:400;color:#68746d}.remember input{accent-color:#648575}.forgot,.foot a{color:#648575}.foot{font-size:12px;color:#858e89}.hint,.note{color:#858e89}.view.active{animation:fade .45s cubic-bezier(.22,.7,.2,1)}@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+    @media(prefers-reduced-motion:reduce){.art{animation:none;transition:none}.view.active{animation:none}.btn{transition:none}}
+    /* Centered glass-like panel over a softly animated page backdrop */
+    body{position:relative;isolation:isolate;overflow-x:hidden;background:#202927}
+    body:before,body:after{content:"";position:fixed;inset:-20%;z-index:-1;pointer-events:none}
+    body:before{background:radial-gradient(ellipse at 18% 26%,rgba(121,157,133,.23),transparent 28%),radial-gradient(ellipse at 82% 72%,rgba(186,157,111,.14),transparent 30%),radial-gradient(ellipse at 54% 50%,rgba(116,137,124,.12),transparent 38%);filter:blur(32px);animation:backdropDrift 24s ease-in-out infinite alternate}
+    body:after{inset:0;opacity:.1;background-image:radial-gradient(rgba(224,230,219,.7) .7px,transparent .8px);background-size:34px 34px;mask-image:radial-gradient(ellipse at center,#000 0%,transparent 75%);animation:grainShift 36s linear infinite}
+    @keyframes backdropDrift{0%{transform:translate3d(-1.5%,1%,0) scale(1);opacity:.7}100%{transform:translate3d(1.5%,-1%,0) scale(1.04);opacity:1}}
+    @keyframes grainShift{to{background-position:34px 34px}}
+    .frame{position:relative;width:min(1080px,100%);min-height:660px;border-radius:14px;background:rgba(250,250,247,.91);backdrop-filter:blur(12px);box-shadow:0 24px 80px rgba(9,19,15,.34);animation:panelArrive .65s cubic-bezier(.2,.7,.2,1) both}
+    @keyframes panelArrive{from{opacity:0;transform:translateY(10px) scale(.994)}to{opacity:1;transform:translateY(0) scale(1)}}
+    .visual{background:rgba(233,239,235,.94)}.right{background:rgba(248,248,245,.95)}
+    .brand{flex-direction:column;align-items:flex-start;gap:8px}
+    .mark{width:auto;height:38px;padding:0 14px;font-size:16px;letter-spacing:2px;transform:none;border-radius:10px}
+    .brand-name{font-size:15px;letter-spacing:1.4px}
+    @media(max-width:780px){.frame{min-height:100vh;border-radius:0}}
+    @media(prefers-reduced-motion:reduce){body:before,body:after,.frame{animation:none}}
+    /* Compact translucent card and clearer registration controls */
+    .frame{width:min(920px,100%);min-height:590px;background:rgba(248,249,246,.78);backdrop-filter:blur(18px);box-shadow:0 22px 72px rgba(9,19,15,.32);border:1px solid rgba(255,255,255,.52)}
+    .visual{background:rgba(231,238,233,.72)}.right{background:rgba(248,248,245,.76)}
+    .register-wrap .fields .field:last-child{margin-bottom:14px}.register-wrap .fields{gap:16px}.register-wrap select{appearance:none;-webkit-appearance:none;padding-right:42px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23648575' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center}.register-wrap .submit{margin-top:8px}
+    .brand{flex-direction:column;align-items:flex-start;gap:8px}
+    .mark{width:auto;height:38px;padding:0 14px;font-size:16px;letter-spacing:2px;transform:none;border-radius:10px}
+    .brand-name{font-size:15px;letter-spacing:1.4px}
+    @media(max-width:780px){.frame{width:100%;min-height:100vh}}
+    /* Wallpaper with a translucent, legible login panel */
+    body{background:#20373b url('{% static "cloudy_mountains.jpg" %}') center center / cover fixed no-repeat}
+    body:before{background:radial-gradient(ellipse at 18% 26%,rgba(104,157,143,.12),transparent 28%),radial-gradient(ellipse at 82% 72%,rgba(192,169,143,.11),transparent 30%);filter:blur(36px)}
+    body:after{opacity:.045}
+    .frame{background:rgba(230,237,233,.60);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.32);box-shadow:0 24px 80px rgba(8,20,23,.38)}
+    .visual{background:rgba(226,236,232,.43);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+    .right{background:rgba(246,247,242,.40);backdrop-filter:blur(15px);-webkit-backdrop-filter:blur(15px)}
+    /* Glass effect for the complete inner box and its two content areas */
+    .frame{background:rgba(238,244,240,.30);backdrop-filter:blur(26px);-webkit-backdrop-filter:blur(26px);border-color:rgba(255,255,255,.4)}
+    .visual{background:rgba(226,236,232,.28);backdrop-filter:blur(15px);-webkit-backdrop-filter:blur(15px)}
+    .right{background:rgba(246,247,242,.36);backdrop-filter:blur(15px);-webkit-backdrop-filter:blur(15px)}
+    /* Typography tuned for translucent glass readability */
+    .brand-name{font-size:17px;font-weight:700;letter-spacing:2.5px;color:#1b2d27;text-shadow:0 1px 0 rgba(255,255,255,.35)}
+    .caption{font-size:11px;font-weight:600;letter-spacing:1.6px;color:#3d4f46}
+    .mark{font-weight:700;color:#1b2d27;border-color:#1b2d27;background:rgba(255,255,255,.32)}
+    h1{font-size:32px;line-height:1.15;letter-spacing:-.5px;font-weight:700;color:#121d1a;text-shadow:0 1px 0 rgba(255,255,255,.35)}
+    .intro{font-size:15px;font-weight:500;color:#33413b;line-height:1.6}
+    .field label{font-size:13.5px;font-weight:600;color:#25302c;letter-spacing:.01em}
+    .input,select{font-size:14.5px;font-weight:400;color:#16211d;background:rgba(255,255,255,.86);border-color:rgba(120,140,130,.38)}
+    .input::placeholder{color:#7d8883;font-weight:400}
+    .btn{font-size:15px;font-weight:600;letter-spacing:.01em}
+    .back{font-size:13.5px;font-weight:500;color:#2c4a3f}
+    .meta{font-size:13px;font-weight:400;color:#3c4742}.remember{font-weight:500;color:#33413b}
+    .forgot,.foot a{color:#26473c;font-weight:600}
+    .foot{font-size:13px;font-weight:400;color:#42514a}
+    .hint,.note{font-size:12px;font-weight:400;color:#45534c;line-height:1.55}
+    .eye{color:#5a6862}
 
-    .company-icon {
-      background-color: #444; /* Background for the icon area */
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      width: 150px; /* Fixed width */
-      border-radius: 10px 0 0 10px; /* Curved edges */
-      flex-shrink: 0;
-    }
-
-    .company-icon img {
-      width: 80%; /* Adjust size of the icon */
-      height: auto; /* Maintain aspect ratio */
-      border-radius: 10px; /* Curve the icon edges */
-    }
-
-    .login-tabs {
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      padding: 20px;
-      flex-grow: 1; /* Take the remaining space */
-      color: white; /* Text color for better visibility */
-    }
-
-    .login-tabs h2 {
-      margin-bottom: 20px;
-      font-size: 24px; /* Increased font size for better visibility */
-      color: white; /* Ensure label color is set to white */
-    }
-
-    .tab-button {
-      font-family: 'Google Sans', sans-serif;
-      width: 100%; /* Full width */
-      padding: 10px;
-      margin-bottom: 10px;
-      border: 1px solid #333;
-      border-radius: 20px; /* Curved edges */
-      outline: none; /* Remove outline */
-      font-size: 16px; /* Font size */
-      cursor: pointer;
-      background-color: #333;
-      color: white; /* Text color */
-      transition: background-color 0.3s ease;
-      text-align: center; /* Center text */
-    }
-
-    .tab-button:hover {
-      background-color: #444; /* Darker on hover */
-    }
-
-    .error-message {
-      color: red;
-      margin-top: 10px;
-      text-align: center; /* Center error message */
-    }
-
-    .login-form, .register-form {
-      font-family: 'Google Sans', sans-serif;
-      position: absolute;
-      top: 0;
-      right: -100%; /* Start off-screen */
-      width: calc(100% - 150px); /* Full width minus the company icon */
-      height: 100%; /* Full height */
-      background-color: rgba(30, 30, 30, 0.96); /* Opaque solid panel so forms/tabs never overlap or bleed through */
-      padding: 20px;
-      box-sizing: border-box;
-      transition: right 0.3s ease; /* Transition for sliding effect */
-      border-radius: 0 10px 10px 0; /* Curve the right edges */
-      z-index: 10; /* Ensure it's above other content */
-      overflow-y: auto;
-      display: none; /* Hidden by default when inactive so no ghosting occurs */
-    }
-
-    .login-form.active, .register-form.active {
-      display: block; /* Visible when active */
-      right: 0; /* Slide in */
-    }
-
-    .login-input, .register-input {
-      font-family: 'Google Sans', sans-serif;
-      width: 100%; /* Full width */
-      padding: 10px;
-      margin-bottom: 10px;
-      border: 1px solid #ccc;
-      border-radius: 20px; /* Curved edges */
-      outline: none; /* Remove outline */
-      font-size: 16px; /* Increased font size for better visibility */
-      box-sizing: border-box; /* Include padding and border in width */
-    }
-
-    .password-wrapper {
-      position: relative;
-      width: 100%;
-      margin-bottom: 10px;
-    }
-
-    .password-wrapper .login-input,
-    .password-wrapper .register-input {
-      margin-bottom: 0;
-      padding-right: 42px;
-    }
-
-    .toggle-password-btn {
-      position: absolute;
-      right: 14px;
-      top: 50%;
-      transform: translateY(-50%);
-      background: none;
-      border: none;
-      color: #555;
-      cursor: pointer;
-      padding: 4px;
-      font-size: 16px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      outline: none;
-    }
-
-    .toggle-password-btn:hover {
-      color: #111;
-    }
-
-    .login-button, .register-button {
-      font-family: 'Google Sans', sans-serif;
-      width: 100%; /* Full width */
-      padding: 10px;
-      border: none;
-      border-radius: 20px; /* Curved edges */
-      background-color: #333; /* Set background color to black */
-      color: white; /* Set text color to white */
-      cursor: pointer;
-      transition: background-color 0.3s ease;
-    }
-
-    .login-button:hover, .register-button:hover {
-      background-color: #444; /* Darker on hover */
-    }
-
-    .back-button {
-      background: none;
-      border: none;
-      color: #fff;
-      font-size: 20px; /* Icon size */
-      cursor: pointer;
-      margin-right: 20px; /* Space between button and label */
-    }
-
-    .header-container {
-      display: flex;
-      align-items: center; /* Center vertically */
-      margin-bottom: 12px; /* Space below the header */
-      margin-top: 0px;
-      color: white;
-    }
-
-    .header-container h2 {
-      font-size: 24px;
-      font-weight: 700;
-      color: white;
-      margin: 0;
-    }
-
-    .messages {
-      list-style-type: none;
-      padding: 0;
-      margin-bottom: 10px;
-    }
-
-    .messages li {
-      color: red;
+    /* Fixed 920x590 inner box, internal scrollbar, and aligned form text */
+    .frame{width:min(920px,100%);height:590px;min-height:590px;max-height:590px}
+    .visual,.right{height:100%;min-height:0}
+    .right{padding:36px 46px;overflow:hidden;align-items:stretch}
+    .form-wrap{width:100%;max-width:380px;height:100%;margin:0 auto;display:flex;flex-direction:column;justify-content:center;min-height:0}
+    .view{max-height:100%;overflow-y:auto;padding-right:6px;scrollbar-width:thin;scrollbar-color:rgba(69,110,93,.45) transparent}
+    .view::-webkit-scrollbar{width:6px}
+    .view::-webkit-scrollbar-track{background:transparent;margin:4px 0}
+    .view::-webkit-scrollbar-thumb{background:rgba(69,110,93,.4);border-radius:999px}
+    .view::-webkit-scrollbar-thumb:hover{background:rgba(69,110,93,.65)}
+    .register-wrap{max-height:100%;overflow-y:auto;padding-right:8px}
+    .meta{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:16px 0 24px;line-height:1.2}
+    .remember{display:inline-flex;align-items:center;gap:8px;margin:0;cursor:pointer;line-height:1.2;white-space:nowrap}
+    .remember input{width:15px;height:15px;margin:0;flex-shrink:0;cursor:pointer}
+    .forgot{white-space:nowrap;line-height:1.2}
+    .brand{flex-direction:column;align-items:flex-start;gap:8px}
+    .mark{width:auto;height:38px;padding:0 14px;font-size:16px;letter-spacing:2px;transform:none;border-radius:10px}
+    .brand-name{font-size:15px;letter-spacing:1.4px}
+    @media(max-width:780px){
+      .frame{height:auto;min-height:100vh;max-height:none}
+      .right{height:auto;overflow:visible;padding:36px 24px 48px}
+      .form-wrap{height:auto;max-width:440px}
+      .view,.register-wrap{max-height:none;overflow:visible;padding-right:0}
     }
   </style>
 </head>
 <body>
-  <div class="login-container">
-    <div class="company-icon">
-      <img src='{% static "mitr_logo.jpg" %}' alt="Company Logo">
-    </div>
-    <div class="login-tabs"{% if active_form %} style="display: none;"{% endif %}>
-      <h2>Welcome</h2>
-      <button id="login-tab" class="tab-button" onclick="showLogin()">Login</button>
-      <button id="register-tab" class="tab-button" onclick="showRegister()">Register</button>
-      <div class="error-message" id="error-message"></div>
-    </div>
-
-    <!-- Login Form -->
-    <form method="POST" class="login-form{% if active_form == 'login' %} active{% endif %}" id="login-form" action="{% url 'login_register' %}" style="{% if active_form == 'login' %}display: block; right: 0;{% else %}display: none;{% endif %}">
-      {% csrf_token %}
-      <div class="header-container">
-        <button type="button" class="back-button" onclick="hideLogin()" aria-label="Back to selection"><i class="fas fa-arrow-left" aria-hidden="true"></i></button>
-        <h2>Login</h2>
+  <main class="frame">
+    <section class="visual">
+      <div class="brand">
+        <div class="mark">MITR</div>
+        <div class="brand-name">Task Management</div>
       </div>
+      <svg class="art" viewBox="0 0 600 450" role="img" aria-label="Minimal illustration of a calm, organized workspace">
+        <ellipse cx="300" cy="378" rx="210" ry="23" fill="#d7dfdb"/>
+        <rect x="130" y="105" width="340" height="225" rx="18" fill="#f7f7f3" stroke="#d1dad5" stroke-width="2"/>
+        <rect x="154" y="129" width="292" height="176" rx="9" fill="#e9efeb"/>
+        <rect x="178" y="153" width="110" height="128" rx="7" fill="#dce6e1"/>
+        <circle cx="205" cy="180" r="8" fill="#78968a"/>
+        <path d="M222 178h47M191 202h75M191 219h63M191 253h54" stroke="#9eafa7" stroke-width="5" stroke-linecap="round"/>
+        <rect x="303" y="153" width="119" height="52" rx="7" fill="#f8f8f4"/>
+        <circle cx="320" cy="171" r="5" fill="#78968a"/>
+        <path d="M335 171h67M319 187h81" stroke="#b3c0b9" stroke-width="4" stroke-linecap="round"/>
+        <rect x="303" y="217" width="119" height="64" rx="7" fill="#f8f8f4"/>
+        <path d="M320 238h81M320 255h55" stroke="#b3c0b9" stroke-width="4" stroke-linecap="round"/>
+        <path d="M300 330v29m-80 0h160" stroke="#8a9991" stroke-width="8" stroke-linecap="round"/>
+        <path d="M90 342h420" stroke="#72847b" stroke-width="10" stroke-linecap="round"/>
+        <path d="M112 342v45m378-45v45" stroke="#8a9991" stroke-width="8" stroke-linecap="round"/>
+        <path d="M75 385h75m300 0h75" stroke="#8a9991" stroke-width="8" stroke-linecap="round"/>
+        <path d="M520 308q-18-23-36 0v34h36z" fill="#9cad9f"/>
+        <path d="M488 342h42l-5 42h-32z" fill="#74887c"/>
+        <path d="M82 280q-15-39 8-58m-7 58q-27-27-34-51m39 52q5-33 31-47" fill="none" stroke="#849b8c" stroke-width="7" stroke-linecap="round"/>
+        <path d="M62 280h42l-5 39H68z" fill="#aab9ae"/>
+      </svg>
+    </section>
 
-      {% if login_error %}
-      <div class="error-banner mb-4 p-3 rounded-lg bg-red-500 bg-opacity-20 border border-red-400">
-        <p class="text-red-400 text-sm">⚠ {{ login_error }}</p>
+    <section class="right">
+      <div class="form-wrap">
+        <section id="welcome" class="view{% if not active_form %} active{% endif %}">
+          <h1>Welcome</h1>
+          <p class="intro">Task Management System</p>
+          <div class="choice">
+            <button type="button" class="btn" onclick="show('login')">Login</button>
+            <button type="button" class="btn outline" onclick="show('register')">Register</button>
+          </div>
+        </section>
+
+        <!-- Login Form -->
+        <form id="login" method="POST" action="{% url 'login_register' %}" class="view{% if active_form == 'login' %} active{% endif %}">
+          {% csrf_token %}
+          <button class="back" type="button" onclick="show('welcome')">← Back</button>
+          <h1>Login</h1>
+
+          {% if login_error %}
+          <div class="error-banner">⚠ {{ login_error }}</div>
+          {% endif %}
+
+          <div class="fields">
+            <div class="field">
+              <label for="email">Email</label>
+              <input class="input" id="email" type="email" name="email" placeholder="Email" required autocomplete="email">
+            </div>
+            <div class="field">
+              <label for="login-password">Password</label>
+              <div class="password">
+                <input class="input" id="login-password" type="password" name="password" placeholder="Password" required autocomplete="current-password">
+                <button type="button" class="eye" onclick="toggle('login-password',this)" aria-label="Show password">◉</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="meta">
+            <label class="remember"><input type="checkbox">Keep me signed in</label>
+            <a class="forgot" href="#" onclick="forgot(event)">Forgot password?</a>
+          </div>
+
+          <button class="btn submit" type="submit" name="login">Login</button>
+          <p class="foot">First time here? <a onclick="show('register')">Register</a> instead.</p>
+        </form>
+
+        <!-- Register Form -->
+        <form id="register" method="POST" action="{% url 'login_register' %}" class="view register-wrap{% if active_form == 'register' %} active{% endif %}">
+          {% csrf_token %}
+          <button class="back" type="button" onclick="show('welcome')">← Back</button>
+          <h1>Register</h1>
+          <p class="intro">Create your account</p>
+
+          {% if general_error %}
+          <div class="error-banner">{{ general_error }}</div>
+          {% endif %}
+
+          <div class="fields">
+            <div class="field">
+              <label for="username">Username</label>
+              <input class="input" id="username" name="username" placeholder="Username" autocomplete="username">
+              {% if field_errors.Username %}
+                {% for err in field_errors.Username %}
+                <p class="inline-error">⚠ {{ err }}</p>
+                {% endfor %}
+              {% endif %}
+            </div>
+
+            <div class="field">
+              <label for="reg-email">Email</label>
+              <input class="input" id="reg-email" type="email" name="email" placeholder="Email" required autocomplete="email">
+              {% if field_errors.Email %}
+                {% for err in field_errors.Email %}
+                <p class="inline-error">⚠ {{ err }}</p>
+                {% endfor %}
+              {% endif %}
+            </div>
+
+            <div class="field">
+              <label for="role">Role</label>
+              <select id="role" name="role">
+                <option value="employee">Register as Employee</option>
+                <option value="coordinator">Register as Coordinator</option>
+              </select>
+              {% if field_errors.Role %}
+                {% for err in field_errors.Role %}
+                <p class="inline-error">⚠ {{ err }}</p>
+                {% endfor %}
+              {% endif %}
+            </div>
+
+            <div class="field">
+              <label for="password1">Password</label>
+              <div class="password">
+                <input class="input" id="password1" type="password" name="password1" placeholder="Password" required autocomplete="new-password">
+                <button type="button" class="eye" onclick="toggle('password1',this)" aria-label="Show password">◉</button>
+              </div>
+              <p class="hint">Use 8+ characters with letters, numbers and symbols</p>
+              {% if field_errors.Password %}
+                {% for err in field_errors.Password %}
+                <p class="inline-error">⚠ {{ err }}</p>
+                {% endfor %}
+              {% endif %}
+            </div>
+
+            <div class="field">
+              <label for="password2">Confirm Password</label>
+              <div class="password">
+                <input class="input" id="password2" type="password" name="password2" placeholder="Confirm Password" required autocomplete="new-password">
+                <button type="button" class="eye" onclick="toggle('password2',this)" aria-label="Show password">◉</button>
+              </div>
+              {% if field_errors.Confirm_Password %}
+                {% for err in field_errors.Confirm_Password %}
+                <p class="inline-error">⚠ {{ err }}</p>
+                {% endfor %}
+              {% endif %}
+            </div>
+
+            <div class="field">
+              <label for="company">Company</label>
+              <input class="input" id="company" name="company" placeholder="Company" value="NTPL">
+              {% if field_errors.Company %}
+                {% for err in field_errors.Company %}
+                <p class="inline-error">⚠ {{ err }}</p>
+                {% endfor %}
+              {% endif %}
+            </div>
+          </div>
+
+          <button class="btn submit" type="submit" name="register">Register</button>
+        </form>
       </div>
-      {% endif %}
-
-      <input type="email" name="email" class="login-input" placeholder="Email" required autocomplete="email">
-      <div class="password-wrapper">
-        <input type="password" id="login-password" name="password" class="login-input" placeholder="Password" required autocomplete="current-password">
-        <button type="button" class="toggle-password-btn" onclick="togglePasswordVisibility('login-password', this)" aria-label="Show password" title="Show/Hide Password">
-          <i class="fas fa-eye"></i>
-        </button>
-      </div>
-      <button type="submit" class="login-button" name="login">Login</button>
-    </form>
-
-    <!-- Register Form -->
-    <form method="POST" class="register-form{% if active_form == 'register' %} active{% endif %}" id="register-form" action="{% url 'login_register' %}" style="{% if active_form == 'register' %}display: block; right: 0;{% else %}display: none;{% endif %}">
-      {% csrf_token %}
-      <div class="header-container">
-        <button type="button" class="back-button" onclick="hideRegister()" aria-label="Back to selection"><i class="fas fa-arrow-left" aria-hidden="true"></i></button>
-        <h2>Register</h2>
-      </div>
-
-      <!-- General error at top (small, clean) -->
-      {% if general_error %}
-      <div class="error-banner mb-4 p-3 rounded-lg bg-red-500 bg-opacity-20 border border-red-400">
-        <p class="text-red-400 text-sm font-medium">{{ general_error }}</p>
-      </div>
-      {% endif %}
-
-      <input type="text" name="username" class="register-input" placeholder="Username" autocomplete="username">
-      {% if field_errors.Username %}
-        {% for err in field_errors.Username %}
-        <p class="inline-error text-red-400 text-xs mt-1 ml-1 mb-2">⚠ {{ err }}</p>
-        {% endfor %}
-      {% endif %}
-
-      <input type="email" name="email" class="register-input" placeholder="Email" required autocomplete="email">
-      {% if field_errors.Email %}
-        {% for err in field_errors.Email %}
-        <p class="inline-error text-red-400 text-xs mt-1 ml-1 mb-2">⚠ {{ err }}</p>
-        {% endfor %}
-      {% endif %}
-
-      <select name="role" class="register-input" style="background-color: rgba(255, 255, 255, 0.9); color: #333;">
-        <option value="employee" style="color: #333;">Register as Employee</option>
-        <option value="coordinator" style="color: #333;">Register as Coordinator</option>
-      </select>
-      {% if field_errors.Role %}
-        {% for err in field_errors.Role %}
-        <p class="inline-error text-red-400 text-xs mt-1 ml-1 mb-2">⚠ {{ err }}</p>
-        {% endfor %}
-      {% endif %}
-
-      <div class="password-wrapper">
-        <input type="password" id="register-password1" name="password1" class="register-input" placeholder="Password" required autocomplete="new-password">
-        <button type="button" class="toggle-password-btn" onclick="togglePasswordVisibility('register-password1', this)" aria-label="Show password" title="Show/Hide Password">
-          <i class="fas fa-eye"></i>
-        </button>
-      </div>
-      <p class="text-gray-400 text-xs mt-1 ml-1 mb-2">
-        Use 8+ characters with letters, numbers and symbols
-      </p>
-      {% if field_errors.Password %}
-        {% for err in field_errors.Password %}
-        <p class="inline-error text-red-400 text-xs mt-1 ml-1 mb-2">⚠ {{ err }}</p>
-        {% endfor %}
-      {% endif %}
-
-      <div class="password-wrapper">
-        <input type="password" id="register-password2" name="password2" class="register-input" placeholder="Confirm Password" required autocomplete="new-password">
-        <button type="button" class="toggle-password-btn" onclick="togglePasswordVisibility('register-password2', this)" aria-label="Show password" title="Show/Hide Password">
-          <i class="fas fa-eye"></i>
-        </button>
-      </div>
-      {% if field_errors.Confirm_Password %}
-        {% for err in field_errors.Confirm_Password %}
-        <p class="inline-error text-red-400 text-xs mt-1 ml-1 mb-2">⚠ {{ err }}</p>
-        {% endfor %}
-      {% endif %}
-
-      <input type="text" name="company" class="register-input" placeholder="Company" value="NTPL">
-      {% if field_errors.Company %}
-        {% for err in field_errors.Company %}
-        <p class="inline-error text-red-400 text-xs mt-1 ml-1 mb-2">⚠ {{ err }}</p>
-        {% endfor %}
-      {% endif %}
-
-      <button type="submit" class="register-button" name="register">Register</button>
-    </form>
-  </div>
+    </section>
+  </main>
 
   <script>
-    function togglePasswordVisibility(inputId, btn) {
-      const input = document.getElementById(inputId);
-      const icon = btn.querySelector('i');
-      if (!input) return;
-      if (input.type === 'password') {
-        input.type = 'text';
-        icon.classList.remove('fa-eye');
-        icon.classList.add('fa-eye-slash');
-        btn.setAttribute('aria-label', 'Hide password');
-      } else {
-        input.type = 'password';
-        icon.classList.remove('fa-eye-slash');
-        icon.classList.add('fa-eye');
-        btn.setAttribute('aria-label', 'Show password');
+    function show(id) {
+      document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === id));
+    }
+
+    function toggle(id, b) {
+      const i = document.getElementById(id);
+      if (!i) return;
+      i.type = i.type === 'password' ? 'text' : 'password';
+      b.textContent = i.type === 'password' ? '◉' : '◎';
+      b.setAttribute('aria-label', i.type === 'password' ? 'Show password' : 'Hide password');
+    }
+
+    function forgot(e) {
+      e.preventDefault();
+      const email = document.getElementById('email');
+      if (!email.value) {
+        email.focus();
+        return;
       }
+      alert('Please contact your workspace administrator to reset your password.');
     }
 
-    function showLogin() {
-      const loginForm = document.getElementById('login-form');
-      const registerForm = document.getElementById('register-form');
-      const loginTabs = document.querySelector('.login-tabs');
-
-      // Completely deactivate and hide register form
-      registerForm.classList.remove('active');
-      registerForm.style.display = 'none';
-
-      // Hide tabs
-      if (loginTabs) loginTabs.style.display = 'none';
-
-      // Activate login form
-      loginForm.style.display = 'block';
-      setTimeout(() => {
-        loginForm.classList.add('active');
-      }, 10);
-    }
-
-    function hideLogin() {
-      const loginForm = document.getElementById('login-form');
-      const loginTabs = document.querySelector('.login-tabs');
-
-      loginForm.classList.remove('active');
-      loginForm.style.display = 'none';
-
-      if (loginTabs) loginTabs.style.display = 'flex';
-    }
-
-    function showRegister() {
-      const loginForm = document.getElementById('login-form');
-      const registerForm = document.getElementById('register-form');
-      const loginTabs = document.querySelector('.login-tabs');
-
-      // Completely deactivate and hide login form
-      loginForm.classList.remove('active');
-      loginForm.style.display = 'none';
-
-      // Hide tabs
-      if (loginTabs) loginTabs.style.display = 'none';
-
-      // Activate register form
-      registerForm.style.display = 'block';
-      setTimeout(() => {
-        registerForm.classList.add('active');
-      }, 10);
-    }
-
-    function hideRegister() {
-      const registerForm = document.getElementById('register-form');
-      const loginTabs = document.querySelector('.login-tabs');
-
-      registerForm.classList.remove('active');
-      registerForm.style.display = 'none';
-
-      if (loginTabs) loginTabs.style.display = 'flex';
-    }
-
-    // On page load, check active_form from Django context
     document.addEventListener('DOMContentLoaded', function() {
-      const activeForm = "{{ active_form }}";
+      const activeForm = "{{ active_form|default:'' }}";
       if (activeForm === 'register') {
-        showRegister();
+        show('register');
       } else if (activeForm === 'login') {
-        showLogin();
+        show('login');
       } else {
-        // Ensure both forms start closed and tabs visible
-        const loginForm = document.getElementById('login-form');
-        const registerForm = document.getElementById('register-form');
-        const loginTabs = document.querySelector('.login-tabs');
-        if (loginForm) loginForm.style.display = 'none';
-        if (registerForm) registerForm.style.display = 'none';
-        if (loginTabs) loginTabs.style.display = 'flex';
+        show('welcome');
       }
 
-      // Auto-scroll to error on page load if errors exist
-      const errorBanner = document.querySelector('.error-banner');
-      const inlineError = document.querySelector('.inline-error');
-      const target = errorBanner || inlineError;
+      const target = document.querySelector('.error-banner') || document.querySelector('.inline-error');
       if (target) {
         setTimeout(() => {
-          target.scrollIntoView({
-            behavior: 'smooth',
-            block: 'center'
-          });
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }, 100);
       }
     });
