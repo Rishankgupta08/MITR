@@ -425,6 +425,265 @@
         opacity: 0;
         transform: translateY(-20px);
     }
+
+    /* Add Task Modal (Smooth Open & Close) */
+    #addTaskPopup.popup {
+      position: fixed;
+      inset: 0;
+      z-index: 2000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(20, 35, 27, 0.52) !important;
+      backdrop-filter: blur(5px);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    #addTaskPopup.popup.open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+    }
+
+    #addTaskPopup .popup-content {
+      position: static;
+      width: min(680px, 95vw) !important;
+      max-width: none !important;
+      max-height: 90vh;
+      padding: 0 !important;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      background: #ffffff !important;
+      backdrop-filter: none !important;
+      border: none !important;
+      border-radius: 14px !important;
+      box-shadow: 0 18px 55px rgba(0, 0, 0, 0.2) !important;
+      opacity: 0;
+      transform: translateY(14px) scale(0.975);
+      transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    #addTaskPopup.popup.open .popup-content {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    #addEmployeePopup.popup {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    #addEmployeePopup.popup.open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+    }
+
+    #addEmployeePopup .popup-content {
+      position: static;
+      opacity: 0;
+      transform: translateY(14px) scale(0.975);
+      transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    #addEmployeePopup.popup.open .popup-content {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    #addTaskPopup .popup-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 22px 28px 18px;
+      border-bottom: 1px solid #e5ebe6;
+      background: #f8faf7;
+    }
+
+    #addTaskPopup .popup-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    #addTaskPopup .popup-icon-badge {
+      width: 44px;
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 12px;
+      background: #e8eee9;
+      color: #506e5e;
+      font-size: 22px;
+      flex-shrink: 0;
+    }
+
+    #addTaskPopup .popup-header h2 {
+      margin: 0;
+      font-size: 19px;
+      font-weight: 700;
+      color: #26352d;
+    }
+
+    #addTaskPopup .popup-subtitle {
+      margin: 5px 0 0;
+      font-size: 12px;
+      color: #78877d;
+    }
+
+    #addTaskPopup .close-btn {
+      position: static;
+      width: 34px;
+      height: 34px;
+      border: none;
+      border-radius: 7px;
+      background: transparent;
+      font-size: 22px;
+      line-height: 1;
+      color: #64736a;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #addTaskPopup .close-btn:hover {
+      background: #e8eee9;
+      color: #26352d;
+    }
+
+    #addTaskPopup #taskForm {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    #addTaskPopup .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      padding: 22px 28px;
+      overflow-y: auto;
+    }
+
+    #addTaskPopup .form-section-title {
+      grid-column: span 2;
+      padding-bottom: 9px;
+      border-bottom: 1px solid #e5ebe6;
+      color: #506e5e;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    #addTaskPopup .form-field {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    #addTaskPopup .col-span-2 {
+      grid-column: span 2;
+    }
+
+    #addTaskPopup .form-field label {
+      font-size: 12px;
+      font-weight: 600;
+      color: #46564b;
+      margin: 0;
+    }
+
+    #addTaskPopup .req {
+      color: #d45c5c;
+    }
+
+    #addTaskPopup .input-wrap input,
+    #addTaskPopup .input-wrap textarea,
+    #addTaskPopup .input-wrap select {
+      width: 100%;
+      padding: 11px 12px;
+      margin: 0;
+      border: 1px solid #dce4dd;
+      border-radius: 7px;
+      background: #fff;
+      color: #26352d;
+      font-family: inherit;
+      font-size: 13px;
+      outline: none;
+      box-sizing: border-box;
+    }
+
+    #addTaskPopup .input-wrap input:focus,
+    #addTaskPopup .input-wrap textarea:focus,
+    #addTaskPopup .input-wrap select:focus {
+      border-color: #648575;
+      box-shadow: 0 0 0 3px rgba(100, 133, 117, 0.12);
+    }
+
+    #addTaskPopup .input-wrap textarea {
+      min-height: 90px;
+      resize: vertical;
+    }
+
+    #addTaskPopup #client_address {
+      min-height: 66px;
+    }
+
+    #addTaskPopup .popup-footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      padding: 16px 28px;
+      border-top: 1px solid #e5ebe6;
+      background: #f8faf7;
+    }
+
+    #addTaskPopup .btn-cancel {
+      padding: 10px 18px;
+      border: 1px solid #dce4dd;
+      border-radius: 7px;
+      background: white;
+      color: #536359;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    #addTaskPopup .btn-cancel:hover {
+      background: #f2f5f2;
+    }
+
+    #addTaskPopup .btn-submit-task {
+      padding: 10px 20px;
+    }
+
+    @media (max-width: 600px) {
+      #addTaskPopup .form-grid {
+        grid-template-columns: 1fr;
+        padding: 18px;
+      }
+
+      #addTaskPopup .col-span-2,
+      #addTaskPopup .form-section-title {
+        grid-column: span 1;
+      }
+
+      #addTaskPopup .popup-header,
+      #addTaskPopup .popup-footer {
+        padding: 16px;
+      }
+    }
   </style>
 {% endblock %}
 
@@ -433,16 +692,12 @@
     <div class="dashboard-header">
       <h1 style="font-size: 45px;">Dashboard</h1>
       <div class="user-info">
-        <p> {% if is_admin %}
-                <p style="font-size: 16px; padding-right: 5px; font-weight: bold;">You're logged in as an Admin:</p> {{ user.username }}
-            {% elif is_coordinator %}
-                <p style="font-size: 16px; padding-right: 5px; font-weight: bold;">You're logged in as a co-ordinator:</p> {{ user.username }} 
-            {% elif is_employee %}
-                <p style="font-size: 16px; padding-right: 5px; font-weight: bold;">You're logged in as an employee : </p> {{ user.username }}    
-            {% else %}
-                <p style="font-size: 16px; padding-right: 5px; font-weight: bold;">Your account is waiting for role assignment. Please contact your administrator.</p> ({{ user.username }})
-            {% endif %}
-        </p>
+        <div style="display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25;">
+          <span style="font-size: 15px; font-weight: 600; color: #121d1a;">{{ user.username }}</span>
+          <span style="font-size: 11.5px; font-weight: 600; color: #5a6a62; letter-spacing: 0.03em;">
+            {% if is_admin %}Admin{% elif is_coordinator %}Coordinator{% elif is_employee %}Employee{% else %}Pending Role{% endif %}
+          </span>
+        </div>
         <div class="logout-option">
         <form method="POST" action="{% url 'logout' %}">
             {% csrf_token %}
@@ -451,7 +706,7 @@
         </div>
     </div>
     </div>
-    <div style="display: flex; align-items: center; gap: 15px; margin-bottom: 20px;">
+    <div style="display: flex; align-items: center; gap: 15px; flex-wrap: wrap; margin-bottom: 20px;">
       <div class="search-bar" style="margin-bottom: 0;">
         <form method="GET" action="{% url 'dashboard' %}">
           {% if is_admin and selected_company %}
@@ -471,7 +726,13 @@
         </select>
       </form>
       {% else %}
-      <span style="padding: 6px 14px; background: #333; color: #fff; border-radius: 20px; font-size: 13px; font-weight: 500;">Company: {{ user.company }}</span>
+      <span style="display: inline-flex; align-items: center; height: 38px; padding: 0 14px; background: #648575; color: #fff; border-radius: 7px; font-size: 13px; font-weight: 600; white-space: nowrap;">Company: {{ user.company }}</span>
+      {% endif %}
+      {% if is_admin or is_coordinator or employee.coordinator or user.is_superuser %}
+      <button class="mitr-btn add-task-btn" type="button" style="margin-left: auto;">
+        <i class="fas fa-plus" aria-hidden="true"></i>
+        <span>Add Task</span>
+      </button>
       {% endif %}
     </div>
     <div class="container">
@@ -579,81 +840,117 @@
   </div>
 
   {% if is_admin or is_coordinator %}
-  <div id="popup" class="popup" role="dialog" aria-modal="true" aria-labelledby="addTaskTitle">
+  <div id="addTaskPopup" class="popup{% if form.errors %} open{% endif %}" role="dialog" aria-modal="true" aria-labelledby="addTaskTitle">
     <div class="popup-content">
-      <a href="{% url 'dashboard' %}" class="close-btn" onclick="hidePopup()" aria-label="Close modal"><i class="fas fa-arrow-left" aria-hidden="true"></i></a>
-      <h2 id="addTaskTitle" style="font-size: 25px;">Add New Task</h2>
+      <div class="popup-header">
+        <div class="popup-title-wrap">
+          <div class="popup-icon-badge">&#9636;</div>
+          <div>
+            <h2 id="addTaskTitle">Add New Task</h2>
+            <p class="popup-subtitle">Add client details, assign an employee, and set a schedule</p>
+          </div>
+        </div>
+        <button type="button" class="close-btn" data-close="addTaskPopup" aria-label="Close">&times;</button>
+      </div>
+
       <form method="post" id="taskForm" name="taskForm">
         {% csrf_token %}
-        <div class="form-group">
-            <label for="title">Subject:</label>
-            <input type="text" id="title" name="title" value="{{ form.title.value|default_if_none:'' }}">
-            {% if form.title.errors %}
-                <div class="error">{{ form.title.errors|join:", " }}</div>
-            {% endif %}
-        
-            <label for="description">Description:</label>
-            <textarea id="description" name="description">{{ form.description.value|default_if_none:'' }}</textarea>
-            {% if form.description.errors %}
-                <div class="error">{{ form.description.errors|join:", " }}</div>
-            {% endif %} 
-        
-            <label for="email">Client's Mail:</label>
-            <input type="email" id="email" name="email" value="{{ form.email.value|default_if_none:'' }}">
-            {% if form.email.errors %}
-                <div class="error">{{ form.email.errors|join:", " }}</div>
-            {% endif %}
-        
-            <label for="client_company">Client's Company:</label>
-            <input type="text" id="client_company" name="client_company" value="{{ form.client_company.value|default_if_none:'' }}">
-            {% if form.client_company.errors %}
-                <div class="error">{{ form.client_company.errors|join:", " }}</div>
-            {% endif %}
-        
-            <label for="client_phone_number">Client's Phone Number:</label>
-            <input type="text" id="client_phone_number" name="client_phone_number" value="{{ form.client_phone_number.value|default_if_none:'' }}">
-            {% if form.client_phone_number.errors %}
-                <div class="error">{{ form.client_phone_number.errors|join:", " }}</div>
-            {% endif %}
+        <div class="form-grid">
+          <div class="form-section-title">Task Details</div>
 
-            <label for="client_address">Client's Address:</label>
-            <textarea id="client_address" name="client_address" style="height: 70px;" placeholder="Enter client's address">{{ form.client_address.value|default_if_none:'' }}</textarea>
-            {% if form.client_address.errors %}
-                <div class="error">{{ form.client_address.errors|join:", " }}</div>
-            {% endif %}
-        
-            <label for="employee">Employee:</label>
-            <select id="employee" name="employee" class="form-control">
+          <div class="form-field col-span-2">
+            <label for="title">Subject <span class="req">*</span></label>
+            <div class="input-wrap">
+              <input type="text" id="title" name="title" value="{{ form.title.value|default_if_none:'' }}" required placeholder="e.g. Q4 Server Infrastructure Audit">
+            </div>
+            {% if form.title.errors %}<div class="error">{{ form.title.errors|join:", " }}</div>{% endif %}
+          </div>
+
+          <div class="form-field col-span-2">
+            <label for="description">Description <span class="req">*</span></label>
+            <div class="input-wrap">
+              <textarea id="description" name="description" required placeholder="Scope, requirements and success criteria...">{{ form.description.value|default_if_none:'' }}</textarea>
+            </div>
+            {% if form.description.errors %}<div class="error">{{ form.description.errors|join:", " }}</div>{% endif %}
+          </div>
+
+          <div class="form-section-title">Client Information</div>
+
+          <div class="form-field">
+            <label for="email">Client's Mail <span class="req">*</span></label>
+            <div class="input-wrap">
+              <input type="email" id="email" name="email" value="{{ form.email.value|default_if_none:'' }}" required placeholder="contact@company.com">
+            </div>
+            {% if form.email.errors %}<div class="error">{{ form.email.errors|join:", " }}</div>{% endif %}
+          </div>
+
+          <div class="form-field">
+            <label for="client_company">Client's Company <span class="req">*</span></label>
+            <div class="input-wrap">
+              <input type="text" id="client_company" name="client_company" value="{{ form.client_company.value|default_if_none:'' }}" required placeholder="Company name">
+            </div>
+            {% if form.client_company.errors %}<div class="error">{{ form.client_company.errors|join:", " }}</div>{% endif %}
+          </div>
+
+          <div class="form-field col-span-2">
+            <label for="client_phone_number">Client's Phone Number <span class="req">*</span></label>
+            <div class="input-wrap">
+              <input type="text" id="client_phone_number" name="client_phone_number" value="{{ form.client_phone_number.value|default_if_none:'' }}" required placeholder="+91 98765 43210">
+            </div>
+            {% if form.client_phone_number.errors %}<div class="error">{{ form.client_phone_number.errors|join:", " }}</div>{% endif %}
+          </div>
+
+          <div class="form-field col-span-2">
+            <label for="client_address">Client's Address <span class="req">*</span></label>
+            <div class="input-wrap">
+              <textarea id="client_address" name="client_address" rows="2" placeholder="Street, city, state and postal code">{{ form.client_address.value|default_if_none:'' }}</textarea>
+            </div>
+            {% if form.client_address.errors %}<div class="error">{{ form.client_address.errors|join:", " }}</div>{% endif %}
+          </div>
+
+          <div class="form-section-title">Assignment &amp; Schedule</div>
+
+          <div class="form-field">
+            <label for="employee">Employee <span class="req">*</span></label>
+            <div class="input-wrap">
+              <select id="employee" name="employee" required>
                 <option value="">Select Employee</option>
                 {% for employee in form.fields.employee.queryset %}
-                    <option value="{{ employee.id }}" {% if form.employee.value == employee.id %}selected{% endif %}>{{ employee.name }}</option>
+                  <option value="{{ employee.id }}" {% if form.employee.value|stringformat:"s" == employee.id|stringformat:"s" %}selected{% endif %}>{{ employee.name }}</option>
                 {% endfor %}
-            </select>
-            {% if form.employee.errors %}
-                <div class="error">{{ form.employee.errors|join:", " }}</div>
-            {% endif %}
-        
-            <label for="remind_every">Remind every:</label>
-            <select id="remind_every" name="remind_every">
+              </select>
+            </div>
+            {% if form.employee.errors %}<div class="error">{{ form.employee.errors|join:", " }}</div>{% endif %}
+          </div>
+
+          <div class="form-field">
+            <label for="remind_every">Remind every</label>
+            <div class="input-wrap">
+              <select id="remind_every" name="remind_every">
                 {% for value, label in form.fields.remind_every.choices %}
-                    <option value="{{ value }}" {% if form.remind_every.value == value %}selected{% endif %}>{{ label }}</option>
+                  <option value="{{ value }}" {% if form.remind_every.value == value %}selected{% endif %}>{{ label }}</option>
                 {% endfor %}
-            </select>
-            {% if form.remind_every.errors %}
-                <div class="error">{{ form.remind_every.errors|join:", " }}</div>
-            {% endif %}
-        
-            <label for="submission_date">Submission Date:</label>
-            {{ form.submission_date }}
-            {% if form.submission_date.errors %}
-                <div class="error">{{ form.submission_date.errors|join:", " }}</div>
-            {% endif %}
+              </select>
+            </div>
+            {% if form.remind_every.errors %}<div class="error">{{ form.remind_every.errors|join:", " }}</div>{% endif %}
+          </div>
+
+          <div class="form-field col-span-2">
+            <label for="id_submission_date">Submission Date <span class="req">*</span></label>
+            <div class="input-wrap">
+              {{ form.submission_date }}
+            </div>
+            {% if form.submission_date.errors %}<div class="error">{{ form.submission_date.errors|join:", " }}</div>{% endif %}
+          </div>
         </div>
-        <button class="save-btn" type="submit" value="Submit" name="taskForm" >Add Task </button>
+
+        <div class="popup-footer">
+          <button type="button" class="btn-cancel" data-close="addTaskPopup">Cancel</button>
+          <button type="submit" value="Submit" name="taskForm" class="mitr-btn btn-submit-task">Save Task</button>
+        </div>
       </form>
     </div>
   </div>
-
   {% endif %}
 
   {% if is_admin %}
@@ -703,9 +1000,7 @@
     const collapseIcon = collapseBtn.querySelector('i');
     const collapseText = collapseBtn.querySelector('span');
     const addTaskBtn = document.querySelector('.add-task-btn');
-    const saveTaskBtn = document.querySelector('.save-btn');
-    const popup = document.getElementById('popup');
-    const popupContent = document.querySelector('.popup-content');
+    const popup = document.getElementById('addTaskPopup');
     const taskForm = document.getElementById('taskForm');
     const addEmployeeForm = document.getElementById('addEmployeeForm');
     const addEmployeePopup = document.getElementById('addEmployeePopup');
@@ -718,29 +1013,33 @@
         });
     }
 
-    
-    // Ensure addTaskBtn exists before attaching event listener
-    if (addTaskBtn) {
-        // Event listener to show the popup when the add task button is clicked
+    // Open Add Task Modal
+    if (addTaskBtn && popup) {
         addTaskBtn.addEventListener('click', () => {
-            popup.style.display = 'block';
-            popupContent.scrollTop = 0; // Scroll to the beginning of the popup
+            popup.classList.add('open');
+            const titleInput = document.getElementById('title');
+            if (titleInput) titleInput.focus();
         });
     }
+
+    // Close Add Task Modal via [data-close]
+    document.querySelectorAll('[data-close]').forEach(button => {
+        button.addEventListener('click', () => {
+            const target = document.getElementById(button.dataset.close);
+            if (target) target.classList.remove('open');
+        });
+    });
 
     // EVENTS------------------------------------------------------------------------------------------
 
     // Hide popup if the user clicks outside the popup content area
     window.addEventListener('click', (event) => {
-        if ((event.target == popup) || (event.target == addEmployeePopup)) {
-            hidePopup();
-            reset_form();
+        if (popup && event.target === popup) {
+            popup.classList.remove('open');
         }
-    });
-
-    // Attach the hidePopup function to the close button
-    document.querySelectorAll('.close-btn').forEach(button => {
-        button.addEventListener('click', hidePopup);
+        if (addEmployeePopup && event.target === addEmployeePopup) {
+            closeAddEmployeePopup();
+        }
     });
 
     document.getElementById('addEmployeeForm').addEventListener('submit', function (e) {
@@ -759,13 +1058,15 @@
     // FUNCTIONS----------------------------------------------------------------------------------------
 
     function openAddEmployeePopup() {
-        addEmployeePopup.style.display = 'block';
+        if (addEmployeePopup) addEmployeePopup.classList.add('open');
     }
 
     function closeAddEmployeePopup() {
-        addEmployeePopup.style.display = 'none';
-        document.getElementById('employeeError').innerText = '';
-        document.getElementById('addEmployeeForm').reset();
+        if (addEmployeePopup) addEmployeePopup.classList.remove('open');
+        const err = document.getElementById('employeeError');
+        if (err) err.innerText = '';
+        const formEl = document.getElementById('addEmployeeForm');
+        if (formEl) formEl.reset();
     }
 
     // Function to hide the popup and reset the form fields
@@ -843,11 +1144,10 @@
     // Keyboard support: Escape key closes active popup
     document.addEventListener('keydown', function(event) {
         if (event.key === 'Escape' || event.key === 'Esc') {
-            if (popup && popup.style.display === 'block') {
-                popup.style.display = 'none';
-                reset_form();
+            if (popup && popup.classList.contains('open')) {
+                popup.classList.remove('open');
             }
-            if (addEmployeePopup && addEmployeePopup.style.display === 'block') {
+            if (addEmployeePopup && addEmployeePopup.classList.contains('open')) {
                 closeAddEmployeePopup();
             }
         }

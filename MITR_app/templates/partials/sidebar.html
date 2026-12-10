@@ -1,36 +1,32 @@
 <div class="sidebar">
+  <div class="sidebar-brand">
+    <div class="sidebar-mark">MITR</div>
+    <div class="sidebar-brand-title">Task Management</div>
+  </div>
   <button class="sidebar-btn collapse-btn" aria-label="Toggle sidebar" aria-expanded="true" type="button">
     <i class="fas fa-angle-double-left" aria-hidden="true"></i>
     <span>Collapse</span>
   </button>
-  <a href="{% url 'dashboard' %}" class="sidebar-btn sidebar-link">
+  <a href="{% url 'dashboard' %}" class="sidebar-btn sidebar-link{% if request.resolver_match.url_name == 'dashboard' %} active{% endif %}">
     <i class="fas fa-home" aria-hidden="true"></i>
     <span>Home</span>
   </a>
   {% if is_admin or is_coordinator or employee.coordinator or user.is_superuser %}
-  <a href="{% url 'subscriptions' %}" class="sidebar-btn sidebar-link">
+  <a href="{% url 'subscriptions' %}" class="sidebar-btn sidebar-link{% if request.resolver_match.url_name == 'subscriptions' %} active{% endif %}">
     <i class="fas fa-ticket-alt" aria-hidden="true"></i>
     <span>Subscriptions</span>
   </a>
-  <a href="{% url 'employee_list' %}" class="sidebar-btn sidebar-link">
+  <a href="{% url 'employee_list' %}" class="sidebar-btn sidebar-link{% if request.resolver_match.url_name == 'employee_list' %} active{% endif %}">
     <i class="fas fa-users" aria-hidden="true"></i>
     <span>Employee Management</span>
   </a>
-  <a href="{% url 'summary_report' %}" class="sidebar-btn sidebar-link">
+  <a href="{% url 'summary_report' %}" class="sidebar-btn sidebar-link{% if request.resolver_match.url_name == 'summary_report' %} active{% endif %}">
     <i class="fas fa-chart-line" aria-hidden="true"></i>
     <span>Summary<br>Report</span>
   </a>
   {% endif %}
-  {% if is_admin or is_coordinator or employee.coordinator or user.is_superuser %}
-    {% if request.resolver_match.url_name == 'dashboard' or tasks is not None %}
-    <button class="sidebar-btn add-task-btn" type="button">
-      <i class="fas fa-plus" aria-hidden="true"></i>
-      <span>Add Task</span>
-    </button>
-    {% endif %}
-  {% endif %}
   {% if is_admin or user.is_superuser %}
-    {% if request.resolver_match.url_name == 'dashboard' or tasks is not None %}
+    {% if request.resolver_match.url_name == 'dashboard' %}
     <button class="sidebar-btn add-employee-btn" type="button">
       <i class="fas fa-user-plus" aria-hidden="true"></i>
       <span>Add<br>Employee</span>

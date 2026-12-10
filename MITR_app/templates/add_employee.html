@@ -1,3 +1,4 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -51,8 +52,9 @@
             background-color: #0056b3;
         }
     </style>
+    <link rel="stylesheet" href="{% static 'mitr-theme.css' %}">
 </head>
-<body>
+<body class="mitr-centered-page">
     <div class="container">
         <h2>Add Employee</h2>
         <form method="post">
