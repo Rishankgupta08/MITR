@@ -234,17 +234,16 @@
 {% block content %}
 <div class="main-content">
         <div class="dashboard-header">
-            <h1 style="margin-left: 20px;">Summary Report</h1>
-            <div style="margin-top: -8px; margin-right: 20px;" class="user-info">
-                {% if employee.coordinator %}
-                    <p style="font-size: 16px; padding-right: 5px; font-weight: bold;">You're logged in as a co-ordinator:</p> {{ user.username }} 
-                {% elif is_employee %}
-                    <p style="font-size: 16px; padding-right: 5px; font-weight: bold;">You're logged in as an employee : </p> {{ user.username }}    
-                {% elif is_superuser %}
-                    <p style="font-size: 16px; padding-right: 5px; font-weight: bold;">You're logged in as an Admin:</p> {{ user.username }}
-                {% endif %}
-                <div style="margin-top: 20px;" class="logout-option">
-                    <form method="POST" action="{% url 'logout' %}">
+            <h1 style="font-size: 45px;">Summary Report</h1>
+            <div class="user-info">
+                <div style="display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25;">
+                    <span style="font-size: 15px; font-weight: 600; color: #121d1a;">{{ user.username }}</span>
+                    <span style="font-size: 11.5px; font-weight: 600; color: #5a6a62; letter-spacing: 0.03em;">
+                        {% if is_superuser %}Admin{% elif employee.coordinator %}Coordinator{% elif is_employee %}Employee{% else %}Pending Role{% endif %}
+                    </span>
+                </div>
+                <div class="logout-option">
+                    <form method="POST" action="{% url 'logout' %}" style="margin: 0;">
                         {% csrf_token %}
                         <button type="submit" class="logout-btn" aria-label="Log out"><i class="fas fa-sign-out-alt" aria-hidden="true"></i></button>
                     </form>
@@ -256,41 +255,41 @@
                 <div>
                     <h2 style="font-size: 20px;"><strong>Report Options</strong></h2>
                     <br>
-                    <div style="display: flex; align-items: center; gap: 10px;">
+                    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px;">
                         <!-- First Form -->
-                        <form method="get" onsubmit="return validateDateField()" style="margin: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                        <form method="get" onsubmit="return validateDateField()" style="margin: 0; display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; flex-shrink: 0;">
                             {% if user.is_superuser %}
-                            <label for="report_company">Company:</label>
-                            <select id="report_company" name="company" onchange="this.form.submit()">
+                            <label for="report_company" style="white-space: nowrap; font-weight: 600; font-size: 13px;">Company:</label>
+                            <select id="report_company" name="company" onchange="this.form.submit()" style="height: 38px; padding: 0 10px; font-size: 13px;">
                                 {% for comp in available_companies %}
                                 <option value="{{ comp }}" {% if comp == selected_company %}selected{% endif %}>{{ comp }}</option>
                                 {% endfor %}
                             </select>
                             {% else %}
-                            <span style="padding: 6px 14px; background: #333; color: #fff; border-radius: 20px; font-size: 13px; font-weight: 500;">Company: {{ selected_company }}</span>
+                            <span style="display: inline-flex; align-items: center; height: 38px; padding: 0 14px; background: #648575; color: #fff; border-radius: 7px; font-size: 13px; font-weight: 600; white-space: nowrap;">Company: {{ selected_company }}</span>
                             {% endif %}
-                            <label required for="date">Select Date:</label>
-                            <input type="date" id="date" name="date" value="{{ selected_date|date:'Y-m-d' }}" required>
-                            <select id="report_type" name="report_type">
-                                <option value="daily" {% if report_type == 'daily' %}selected{% endif %}>Daily</option>
-                                <option value="weekly" {% if report_type == 'weekly' %}selected{% endif %}>Weekly</option>
-                                <option value="monthly" {% if report_type == 'monthly' %}selected{% endif %}>Monthly</option>
-                            </select>
-                            <select id="status_filter" name="status_filter">
+                            <label for="start_date" style="white-space: nowrap; font-weight: 600; font-size: 13px;">Start Date:</label>
+                            <input type="date" id="start_date" name="start_date" value="{{ start_date|date:'Y-m-d' }}" required style="height: 38px; padding: 0 10px; font-size: 13px;">
+                            <label for="end_date" style="white-space: nowrap; font-weight: 600; font-size: 13px;">End Date:</label>
+                            <input type="date" id="end_date" name="end_date" value="{{ end_date|date:'Y-m-d' }}" required style="height: 38px; padding: 0 10px; font-size: 13px;">
+                            <select id="status_filter" name="status_filter" style="height: 38px; padding: 0 10px; font-size: 13px;">
                                 <option value="all" {% if status_filter == 'all' %}selected{% endif %}>All</option>
                                 <option value="completed" {% if status_filter == 'completed' %}selected{% endif %}>Completed</option>
                                 <option value="pending" {% if status_filter == 'pending' %}selected{% endif %}>Pending</option>
                                 <option value="overdue" {% if status_filter == 'overdue' %}selected{% endif %}>Overdue</option>
                                 <option value="completed_overdue" {% if status_filter == 'completed_overdue' %}selected{% endif %}>Completed Overdue</option>
                             </select>
-                            <button type="submit" class="btn" style="padding: 10px 20px; background-color: #333; color: white; border: none; border-radius: 5px; cursor: pointer;">
+                            <button type="submit" class="btn" style="height: 38px; padding: 0 16px; font-size: 13px; border: none; cursor: pointer; white-space: nowrap;">
                                 Get Report
                             </button>
                         </form>
                         <!-- Second Form -->
-                        <form method="post" action="{% url 'download_summary_report' selected_date report_type status_filter %}" style="margin: 0;">
+                        <form method="post" action="{% url 'download_summary_report' %}" style="margin: 0; flex-shrink: 0;">
                             {% csrf_token %}
-                            <button type="submit" class="btn" style="padding: 10px 20px; background-color: #333; color: white; border: none; border-radius: 5px; cursor: pointer;">
+                            <input type="hidden" name="start_date" value="{{ start_date|date:'Y-m-d' }}">
+                            <input type="hidden" name="end_date" value="{{ end_date|date:'Y-m-d' }}">
+                            <input type="hidden" name="status_filter" value="{{ status_filter }}">
+                            <button type="submit" class="btn" style="height: 38px; padding: 0 16px; font-size: 13px; border: none; cursor: pointer; white-space: nowrap;">
                                 Download Report as Excel
                             </button>
                         </form>
@@ -299,7 +298,7 @@
             </div>
             <br>
             <div class="card wide-card">
-                <h2 style="font-size: 20px;"><strong>Tasks Report for {{ selected_date }} ({{ selected_company }})</strong></h2>
+                <h2 style="font-size: 20px;"><strong>Tasks Report ({{ start_date|date:'M d, Y' }} – {{ end_date|date:'M d, Y' }} · {{ selected_company }})</strong></h2>
                 <br>
                 <table>
                     <thead>
@@ -360,13 +359,14 @@
         }
 
         function validateDateField() {
-            const dateField = document.getElementById('date').value;
+            const startDate = document.getElementById('start_date').value;
+            const endDate = document.getElementById('end_date').value;
             
-            if (dateField === '' || dateField === 'y-m-d') {
-                alert('Please fill in the date field.');
-                return false; // Prevent form submission
+            if (!startDate || !endDate) {
+                alert('Please select both Start Date and End Date.');
+                return false;
             }
-            return true; // Allow form submission
+            return true;
         }
     </script>
 {% endblock %}

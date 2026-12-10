@@ -329,18 +329,14 @@
 {% block content %}
 <div class="main-content">
         <div class="dashboard-header">
-            <h1 style="font-size: 45px; margin-left: 20px;">Employee List</h1>
-            <div style="margin-right: 20px;" class="user-info">
-                <p> {% if employee.coordinator %}
-                        <p style="font-size: 16px; padding-right: 5px; font-weight: bold;">You're logged in as a co-ordinator:</p> {{ user.username }} 
-                    {% elif is_employee %}
-                        <p style="font-size: 16px; padding-right: 5px; font-weight: bold;">You're logged in as an employee : </p> {{ user.username }}    
-                    {% elif is_superuser %}
-                        <p style="font-size: 16px; padding-right: 5px; font-weight: bold;">You're logged in as an Admin:</p> {{ user.username }}
-                    {% else %}
-                        <p style="font-size: 16px; padding-right: 5px; font-weight: bold;">Your account is waiting for role assignment. Please contact your administrator.</p> ({{ user.username }})
-                    {% endif %}
-                </p>
+            <h1 style="font-size: 45px;">Employee List</h1>
+            <div class="user-info">
+                <div style="display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25;">
+                    <span style="font-size: 15px; font-weight: 600; color: #121d1a;">{{ user.username }}</span>
+                    <span style="font-size: 11.5px; font-weight: 600; color: #5a6a62; letter-spacing: 0.03em;">
+                        {% if is_superuser %}Admin{% elif employee.coordinator %}Coordinator{% elif is_employee %}Employee{% else %}Pending Role{% endif %}
+                    </span>
+                </div>
                 <div class="logout-option">
                 <form method="POST" action="{% url 'logout' %}">
                     {% csrf_token %}
@@ -369,7 +365,7 @@
                 </select>
             </form>
             {% else %}
-            <span style="padding: 6px 14px; background: #333; color: #fff; border-radius: 20px; font-size: 13px; font-weight: 500;">Company: {{ user.company }}</span>
+            <span style="display: inline-flex; align-items: center; height: 38px; padding: 0 14px; background: #648575; color: #fff; border-radius: 7px; font-size: 13px; font-weight: 600; white-space: nowrap;">Company: {{ user.company }}</span>
             {% endif %}
         </div>
         <ul class="employee-list">
