@@ -5,7 +5,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
 from django.urls import reverse
 from django.utils import timezone
-from .models import Task, Employee, Subscription
+from .models import Task, Employee, Subscription, TaskComment
 from .forms import TaskForm, RegistrationForm, LoginForm, EmployeeForm
 from .decorators import admin_required, coordinator_or_admin_required
 from django.contrib import messages
@@ -387,16 +387,38 @@ def task_view(request, task_id):
                 messages.error(request, 'Access denied. You can only view your own tasks.')
                 return redirect('dashboard')
 
-    form = TaskForm(request.POST or None, instance=task)
+    form = TaskForm(instance=task)
+    comment_error = ''
 
     if request.method == 'POST':
-        if is_employee and 'mark_as_completed' in request.POST:
+        if 'add_comment' in request.POST:
+            comment_message = request.POST.get('comment_message', '').strip()
+            if not comment_message:
+                comment_error = 'Please enter a message before sending.'
+            else:
+                if is_admin:
+                    role_label = 'Admin'
+                elif is_coordinator:
+                    role_label = 'Coordinator'
+                else:
+                    role_label = 'Employee'
+                display_name = employee.name if employee else (user.username or user.email)
+                TaskComment.objects.create(
+                    task=task,
+                    author=user,
+                    author_name=display_name,
+                    author_role=role_label,
+                    message=comment_message,
+                )
+                return redirect('task_view', task_id=task.id)
+        elif is_employee and 'mark_as_completed' in request.POST:
             overdue_reason = request.POST.get('overdue_reason', '').strip()
             if not overdue_reason and task.submission_date <= datetime.now().date():
                 form.add_error('overdue_reason', 'Reason for overdue is required if you mark the task as completed.')
             else:
                 task.employee_marked_completed = True
-                task.completed_date = datetime.now()
+                task.rework_date = None
+                task.completed_date = timezone.now()
                 task.overdue_reason = overdue_reason
                 task.save()
                 return redirect('task_view', task_id=task.id)
@@ -409,11 +431,16 @@ def task_view(request, task_id):
         elif (is_admin or is_coordinator) and 'rework_task' in request.POST:
             task.rework_by = user
             task.rework_date = timezone.now()
+            task.next_reminder_date = timezone.now() + task.remind_every
             task.save()
             return redirect('task_view', task_id=task.id)
 
+    comments = task.comments.select_related('author').all()
+
     context = {
         'task': task,
+        'comments': comments,
+        'comment_error': comment_error,
         'today': now().astimezone(pytz.timezone('Asia/Kolkata')).date(),
         'is_admin': is_admin,
         'is_coordinator': is_coordinator,
@@ -450,8 +477,11 @@ def set_incomplete_view(request, task_id):
     if not request.user.is_superuser:
         return HttpResponse("Unauthorized", status=401)  # Return an unauthorized response
 
-    # Set the task as incomplete
+    # Set the task as incomplete and resume recurring reminders
     task.completed = False
+    task.employee_marked_completed = False
+    task.rework_date = None
+    task.next_reminder_date = timezone.now() + task.remind_every
     task.save()
 
     # Redirect to the task view or any other appropriate page after updating

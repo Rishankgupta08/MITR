@@ -16,6 +16,13 @@ import os
 from decouple import config
 import dj_database_url
 
+# Ensure Python on macOS uses certifi's CA bundle for TLS/SMTP if SSL_CERT_FILE is unset.
+try:
+    import certifi
+    os.environ.setdefault('SSL_CERT_FILE', certifi.where())
+except ImportError:
+    pass
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -160,7 +167,6 @@ AUTH_USER_MODEL = 'MITR_app.CustomUser'
 # Email
 # https://docs.djangoproject.com/en/4.2/ref/settings/#email-backend
 
-EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 EMAIL_HOST = config('EMAIL_HOST', default='smtp.gmail.com')
 EMAIL_PORT = config('EMAIL_PORT', default=587, cast=int)
 EMAIL_USE_TLS = config('EMAIL_USE_TLS', default=True, cast=bool)
@@ -168,6 +174,20 @@ EMAIL_HOST_USER = config('EMAIL_HOST_USER', default='mitr.taskreminder@gmail.com
 # Application password / credential. NEVER hardcode this value.
 EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD', default='')
 DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default=EMAIL_HOST_USER)
+EMAIL_TIMEOUT = config('EMAIL_TIMEOUT', default=10, cast=int)
+
+_has_real_smtp_password = bool(
+    EMAIL_HOST_PASSWORD
+    and EMAIL_HOST_PASSWORD != 'change-me-to-gmail-app-password'
+)
+EMAIL_BACKEND = config(
+    'EMAIL_BACKEND',
+    default=(
+        'django.core.mail.backends.smtp.EmailBackend'
+        if (_has_real_smtp_password or not DEBUG)
+        else 'django.core.mail.backends.console.EmailBackend'
+    ),
+)
 
 # django-q2 task queue configuration.
 # Uses the default ORM backend, so queued jobs are stored in the same
@@ -177,8 +197,8 @@ Q_CLUSTER = {
     'name': 'mitr',
     'orm': 'default',
     'workers': 2,
-    'timeout': 60,
-    'retry': 120,
+    'timeout': 120,
+    'retry': 180,
     'max_attempts': 5,
     'queue_limit': 50,
     'compress': True,

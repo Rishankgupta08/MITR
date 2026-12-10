@@ -1,5 +1,3 @@
-from datetime import timedelta
-
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 from django_q.models import Schedule
@@ -10,34 +8,31 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         now = timezone.localtime(timezone.now())
-        next_midnight = (now + timedelta(days=1)).replace(
-            hour=0, minute=0, second=0, microsecond=0
-        )
 
         schedules = [
             {
                 'name': 'scan_and_send_reminders',
                 'func': 'MITR_app.tasks.scan_and_send_reminders',
                 'schedule_type': Schedule.MINUTES,
-                'minutes': 30,
+                'minutes': 1,
                 'repeats': -1,
                 'next_run': now,
             },
             {
                 'name': 'check_subscription_reminders',
                 'func': 'MITR_app.tasks.check_subscription_reminders',
-                'schedule_type': Schedule.HOURLY,
-                'minutes': None,
+                'schedule_type': Schedule.MINUTES,
+                'minutes': 5,
                 'repeats': -1,
                 'next_run': now,
             },
             {
                 'name': 'check_ended_subscriptions',
                 'func': 'MITR_app.tasks.check_ended_subscriptions',
-                'schedule_type': Schedule.DAILY,
-                'minutes': None,
+                'schedule_type': Schedule.MINUTES,
+                'minutes': 15,
                 'repeats': -1,
-                'next_run': next_midnight,
+                'next_run': now,
             },
         ]
 
@@ -51,8 +46,6 @@ class Command(BaseCommand):
                 self.style.SUCCESS(f"{action} schedule: {obj.name}")
             )
 
-        # Remove obsolete schedules (per-task self-chained reminders and the
-        # old overdue checker, now folded into scan_and_send_reminders).
         deleted = Schedule.objects.filter(name__startswith='reminder_task_').delete()
         self.stdout.write(f"Deleted {deleted[0]} old per-task schedules")
         deleted = Schedule.objects.filter(name='check_overdue_tasks').delete()

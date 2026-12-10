@@ -615,6 +615,12 @@
             {% if form.client_phone_number.errors %}
                 <div class="error">{{ form.client_phone_number.errors|join:", " }}</div>
             {% endif %}
+
+            <label for="client_address">Client's Address:</label>
+            <textarea id="client_address" name="client_address" style="height: 70px;" placeholder="Enter client's address">{{ form.client_address.value|default_if_none:'' }}</textarea>
+            {% if form.client_address.errors %}
+                <div class="error">{{ form.client_address.errors|join:", " }}</div>
+            {% endif %}
         
             <label for="employee">Employee:</label>
             <select id="employee" name="employee" class="form-control">

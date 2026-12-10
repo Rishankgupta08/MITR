@@ -4,7 +4,7 @@ from django.test import TestCase, Client
 from django.urls import reverse
 from django.contrib.auth import get_user_model
 from django.utils import timezone
-from MITR_app.models import Employee, Task, Subscription
+from MITR_app.models import Employee, Task, Subscription, TaskComment
 
 User = get_user_model()
 
@@ -327,3 +327,246 @@ class TestRBAC(BaseTestCase):
             r = self.client.get(reverse(page))
             self.assertEqual(r.status_code, 200,
                 f'FAIL RBAC: Admin blocked from {page}!')
+
+
+
+# Client Address & Task Query Comments Tests
+class TestClientAddressAndTaskComments(BaseTestCase):
+
+    def test_client_address_field_order_and_creation(self):
+        """New Task section renders client_address below client_phone_number and saves it"""
+        self.client.login(username='coord@test.com', password='Coord@1234#')
+        r = self.client.get(reverse('dashboard'))
+        self.assertEqual(r.status_code, 200)
+        html = r.content.decode()
+        phone_pos = html.find('name="client_phone_number"')
+        addr_pos = html.find('name="client_address"')
+        emp_pos = html.find('name="employee"')
+        self.assertGreater(phone_pos, 0)
+        self.assertGreater(addr_pos, phone_pos,
+            'client_address must appear below client_phone_number!')
+        self.assertGreater(emp_pos, addr_pos,
+            'client_address must appear above employee select!')
+
+        post_resp = self.client.post(reverse('dashboard'), {
+            'taskForm': 'Submit',
+            'title': 'Address Verification Task',
+            'description': 'Onsite router setup',
+            'email': 'siteclient@a.com',
+            'client_company': 'Site Client Pvt Ltd',
+            'client_phone_number': '9876543210',
+            'client_address': 'SD-135, Indirapuram, Ghaziabad - 201014',
+            'employee': self.employee.id,
+            'remind_every': str(timedelta(hours=2)),
+            'submission_date': (date.today() + timedelta(days=3)).strftime('%Y-%m-%d'),
+        })
+        self.assertEqual(post_resp.status_code, 302)
+        created = Task.objects.get(title='Address Verification Task')
+        self.assertEqual(
+            created.client_address,
+            'SD-135, Indirapuram, Ghaziabad - 201014'
+        )
+
+        # Employee sees Client Address on Task Details
+        self.client.login(username='emp@test.com', password='Emp@1234#')
+        detail_resp = self.client.get(reverse('task_view', args=[created.id]))
+        self.assertEqual(detail_resp.status_code, 200)
+        self.assertIn('SD-135, Indirapuram, Ghaziabad - 201014', detail_resp.content.decode())
+
+    def test_employee_can_post_query_and_coordinator_can_reply(self):
+        """Employee can send query comments linked to their task and Coordinator can reply"""
+        self.client.login(username='emp@test.com', password='Emp@1234#')
+        r1 = self.client.post(reverse('task_view', args=[self.task_a.id]), {
+            'add_comment': 'true',
+            'comment_message': 'Need clarification on client port config.',
+        })
+        self.assertEqual(r1.status_code, 302)
+        self.assertEqual(TaskComment.objects.filter(task=self.task_a).count(), 1)
+        c1 = TaskComment.objects.get(task=self.task_a)
+        self.assertEqual(c1.author_role, 'Employee')
+        self.assertEqual(c1.author_name, 'Test Employee')
+
+        # Coordinator sees query and replies
+        self.client.login(username='coord@test.com', password='Coord@1234#')
+        r2 = self.client.post(reverse('task_view', args=[self.task_a.id]), {
+            'add_comment': 'true',
+            'comment_message': 'Use port 8443 as confirmed by client.',
+        })
+        self.assertEqual(r2.status_code, 302)
+        self.assertEqual(TaskComment.objects.filter(task=self.task_a).count(), 2)
+
+        # Employee sees both messages on task detail page, while task_b has 0 comments
+        self.client.login(username='emp@test.com', password='Emp@1234#')
+        detail_html = self.client.get(reverse('task_view', args=[self.task_a.id])).content.decode()
+        self.assertIn('Need clarification on client port config.', detail_html)
+        self.assertIn('Use port 8443 as confirmed by client.', detail_html)
+        self.assertEqual(TaskComment.objects.filter(task=self.task_b).count(), 0)
+
+    def test_other_company_cannot_comment_on_task(self):
+        """Cross-tenant user cannot post comments on another company's task"""
+        self.client.login(username='other@test.com', password='Other@1234#')
+        r = self.client.post(reverse('task_view', args=[self.task_a.id]), {
+            'add_comment': 'true',
+            'comment_message': 'Unauthorized cross-company comment',
+        })
+        self.assertNotEqual(r.status_code, 200)
+        self.assertEqual(TaskComment.objects.filter(task=self.task_a).count(), 0)
+
+
+
+# Password Visibility Toggle & Mail Scheduling Reliability Tests
+class TestPasswordToggleAndMailScheduler(BaseTestCase):
+
+    def test_login_and_register_have_password_visibility_toggle(self):
+        """Login and Register forms render show/hide password toggle buttons"""
+        r = self.client.get(reverse('login_register'))
+        self.assertEqual(r.status_code, 200)
+        html = r.content.decode()
+        self.assertIn("togglePasswordVisibility('login-password'", html)
+        self.assertIn("togglePasswordVisibility('register-password1'", html)
+        self.assertIn("togglePasswordVisibility('register-password2'", html)
+        self.assertIn('fa-eye', html)
+
+    def test_scanner_sends_due_reminder_and_rolls_back_on_smtp_error(self):
+        """scan_and_send_reminders advances next_reminder_date on success and rolls back on failure"""
+        from unittest.mock import patch
+        from django.core import mail
+        from MITR_app.tasks import scan_and_send_reminders
+
+        due_time = timezone.now() - timedelta(minutes=5)
+        Task.objects.filter(id=self.task_a.id).update(next_reminder_date=due_time)
+
+        # 1. Simulate send_mail raising an SMTP error -> next_reminder_date must NOT advance
+        with patch('MITR_app.tasks.send_mail', side_effect=RuntimeError('SMTP auth failed')):
+            scan_and_send_reminders()
+        self.task_a.refresh_from_db()
+        self.assertEqual(
+            self.task_a.next_reminder_date,
+            due_time,
+            'next_reminder_date must roll back when send_mail fails!'
+        )
+
+        # 2. Normal delivery -> sends 1 email and advances next_reminder_date
+        mail.outbox.clear()
+        scan_and_send_reminders()
+        self.assertEqual(len(mail.outbox), 1)
+        self.task_a.refresh_from_db()
+        self.assertGreater(self.task_a.next_reminder_date, timezone.now())
+
+
+    def test_all_four_mail_flows_end_to_end(self):
+        """
+        Verifies:
+        1. Assignment mail when task is assigned
+        2. Automatic recurring reminder mail again and again at selected duration until completed
+        3. Overdue mail when task is past submission_date
+        4. Subscription pre-expiry mail according to selected ending_reminder ('1 Day'/'1 Week'/'1 Month')
+        """
+        from django.core import mail
+        from MITR_app.tasks import (
+            send_initial_email,
+            scan_and_send_reminders,
+            check_subscription_reminders,
+        )
+
+        # 1. Task Assignment Mail
+        mail.outbox.clear()
+        t = Task.objects.create(
+            title='Recurring Flow Task',
+            description='Verify router firewall rules',
+            email='c@company.com',
+            employee=self.employee,
+            remind_every=timedelta(hours=2),
+            submission_date=timezone.localdate() + timedelta(days=3),
+            client_company='Client Corp',
+            client_phone_number='9876543210',
+            client_address='Sector 62, Noida',
+        )
+        send_initial_email(t.id)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn('NEW TASK ASSIGNED: Recurring Flow Task', mail.outbox[0].subject)
+        self.assertIn('Sector 62, Noida', mail.outbox[0].body)
+
+        # 2. Automatic Recurring Duration Mail (Cycle 1 -> Cycle 2 -> Stops when completed)
+        mail.outbox.clear()
+        # Simulate first 2-hour duration elapsed
+        Task.objects.filter(id=t.id).update(next_reminder_date=timezone.now() - timedelta(minutes=1))
+        scan_and_send_reminders()
+        mine = [m for m in mail.outbox if 'Recurring Flow Task' in m.subject]
+        self.assertEqual(len(mine), 1)
+        self.assertEqual(mine[0].subject, 'Task Reminder: Recurring Flow Task')
+        self.assertIn('Verify router firewall rules', mine[0].body)
+
+        # Simulate second 2-hour duration elapsed -> sends AGAIN automatically
+        mail.outbox.clear()
+        Task.objects.filter(id=t.id).update(next_reminder_date=timezone.now() - timedelta(minutes=1))
+        scan_and_send_reminders()
+        mine = [m for m in mail.outbox if 'Recurring Flow Task' in m.subject]
+        self.assertEqual(len(mine), 1, 'Must send recurring reminder again on next interval!')
+
+        # 3. Overdue Task Mail when deadline passes
+        mail.outbox.clear()
+        Task.objects.filter(id=t.id).update(
+            submission_date=timezone.localdate() - timedelta(days=1),
+            next_reminder_date=timezone.now() + timedelta(hours=2),
+            last_overdue_reminder=None,
+        )
+        scan_and_send_reminders()
+        overdue_mails = [m for m in mail.outbox if m.subject == 'OVERDUE: Recurring Flow Task']
+        self.assertEqual(len(overdue_mails), 1)
+        self.assertIn('OVERDUE', overdue_mails[0].body)
+
+        # Once task is completed -> stops sending any further reminders or overdue mails
+        mail.outbox.clear()
+        Task.objects.filter(id=t.id).update(
+            completed=True,
+            next_reminder_date=timezone.now() - timedelta(minutes=1),
+            last_overdue_reminder=None,
+        )
+        scan_and_send_reminders()
+        mine = [m for m in mail.outbox if 'Recurring Flow Task' in m.subject]
+        self.assertEqual(len(mine), 0, 'Completed task must stop receiving reminders!')
+
+        # 4. Subscription Pre-Expiry Mail according to selected time ('1 Week' = 7 days before end_date)
+        mail.outbox.clear()
+        end_in_7_days = timezone.localtime(timezone.now()).replace(
+            hour=23, minute=59, second=59
+        ) + timedelta(days=7)
+        due_sub = Subscription.objects.create(
+            subscription_type='netflix',
+            description='Due in 1 week',
+            ending_reminder='1 Week',
+            customer_name='Due Sub Customer',
+            customer_email='duesub@test.com',
+            customer_phone='9123456789',
+            end_date=end_in_7_days,
+            company='CompanyA',
+        )
+        check_subscription_reminders()
+        sub_mails = [m for m in mail.outbox if 'duesub@test.com' in m.to]
+        self.assertEqual(len(sub_mails), 1, '1 Week pre-expiry mail must fire 7 days before end_date!')
+        self.assertEqual(sub_mails[0].subject, 'Subscription Ending Soon')
+        due_sub.refresh_from_db()
+        self.assertTrue(due_sub.reminder_sent)
+        # Meanwhile self.sub_a (ending in 30 days with '1_week' reminder) must NOT have fired early
+        self.sub_a.refresh_from_db()
+        self.assertFalse(self.sub_a.reminder_sent)
+
+
+    def test_scanners_handle_smtp_connection_failure_without_retry_storm(self):
+        """Periodic scanners log SMTP connection failures and return cleanly without raising"""
+        from unittest.mock import patch, MagicMock
+        from MITR_app.tasks import scan_and_send_reminders, check_subscription_reminders
+
+        Task.objects.filter(id=self.task_a.id).update(
+            next_reminder_date=timezone.now() - timedelta(minutes=1)
+        )
+        broken_conn = MagicMock()
+        broken_conn.open.side_effect = ConnectionError('SMTP auth rejected')
+
+        with patch('MITR_app.tasks.get_connection', return_value=broken_conn):
+            scan_and_send_reminders()
+            check_subscription_reminders()
+
+        self.task_a.refresh_from_db()
+        self.assertLessEqual(self.task_a.next_reminder_date, timezone.now())
