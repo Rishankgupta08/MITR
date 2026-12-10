@@ -14,7 +14,7 @@
             font-family: 'Google Sans', sans-serif;
             background-color: #f9f9f9;
             color: #333;
-            height: 100vh;
+            min-height: 100vh;
             display: flex;
             flex-direction: column;
         }
@@ -374,7 +374,7 @@
                         </tr>
                         {% empty %}
                         <tr>
-                            <td colspan="6">No tasks found for this employee.</td>
+                            <td colspan="8">No tasks found for this employee.</td>
                         </tr>
                         {% endfor %}
                     </tbody>
@@ -392,6 +392,7 @@
         datasets: [{
           label: 'Tasks',
           data: [{{ completed }}, {{ pending }}, {{ overdue }}],
+          maxBarThickness: 72,
           backgroundColor: [
             'rgba(34, 197, 94, 0.8)',
             'rgba(234, 179, 8, 0.8)',
@@ -415,7 +416,8 @@
         scales: {
           y: {
             beginAtZero: true,
-            ticks: { stepSize: 1, color: 'rgba(0,0,0,0.7)' },
+            suggestedMax: 5,
+            ticks: { precision: 0, color: 'rgba(0,0,0,0.7)' },
             grid: { color: 'rgba(0,0,0,0.1)' }
           },
           x: {

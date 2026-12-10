@@ -61,6 +61,7 @@ class TaskForm(forms.ModelForm):
         super(TaskForm, self).__init__(*args, **kwargs)
         self.fields['overdue_reason'].initial = None
         self.fields['overdue_reason'].required = False
+        self.fields['client_address'].required = False
         if user and hasattr(user, 'company'):
             company = user.company
             #print(f"Filtering employees for company: {company}")
@@ -94,7 +95,7 @@ class TaskForm(forms.ModelForm):
     
     class Meta:
         model = Task
-        fields = ['title', 'description', 'email', 'employee', 'remind_every', 'submission_date', 'client_company','client_phone_number','overdue_reason']
+        fields = ['title', 'description', 'email', 'employee', 'remind_every', 'submission_date', 'client_company', 'client_phone_number', 'client_address', 'overdue_reason']
         widgets = {
               'employee': forms.Select(attrs={'class': 'form-control'}),
               'submission_date': forms.DateInput(attrs={'type': 'date'}),  # Add a class for styling if needed

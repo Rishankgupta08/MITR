@@ -61,7 +61,8 @@ class Task(models.Model):
     date_added = models.DateTimeField(default=timezone.now)
     completed = models.BooleanField(default=False)
     client_company = models.CharField(max_length=100,null=True)
-    client_phone_number = models.CharField(max_length=15)  
+    client_phone_number = models.CharField(max_length=15)
+    client_address = models.TextField(blank=True, default="")
     employee_marked_completed = models.BooleanField(default=False)
     next_reminder_date = models.DateTimeField(default=timezone.now)
     completed_date = models.DateTimeField(null=True, blank=True)
@@ -103,7 +104,7 @@ class Task(models.Model):
         send_mail(
             subject,
             message,
-            'mitr.reminder@gmail.com',
+            settings.DEFAULT_FROM_EMAIL,
             [self.employee.email],
             fail_silently=False,
         )
@@ -163,3 +164,26 @@ class Subscription(models.Model):
             return 'Active'
         else:
             return 'Expired'
+
+class TaskComment(models.Model):
+    task = models.ForeignKey(
+        Task,
+        on_delete=models.CASCADE,
+        related_name='comments',
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='task_comments',
+    )
+    author_name = models.CharField(max_length=150, blank=True, default='')
+    author_role = models.CharField(max_length=30, blank=True, default='Employee')
+    message = models.TextField()
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['created_at']
+
+    def __str__(self):
+        return f"{self.author_name or self.author} on {self.task}: {self.message[:30]}"
+

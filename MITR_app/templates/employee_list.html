@@ -98,11 +98,40 @@
             color: #d32f2f;
         }
 
+        .employee-actions {
+            display: flex;
+            align-items: center;
+            gap: 18px;
+        }
+
+        .employee-actions.with-delete {
+            padding-right: 80px;
+        }
+
+        .view-progress-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            padding: 8px 14px;
+            background-color: #333;
+            color: #fff;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 500;
+            text-decoration: none;
+            transition: background-color 0.2s ease;
+            white-space: nowrap;
+        }
+
+        .view-progress-btn:hover {
+            background-color: #555;
+            color: #fff;
+        }
+
         .switch-container {
             display: flex;
             align-items: center;
             gap: 10px;
-            padding-right: 80px;
         }
 
         .switch {
@@ -354,16 +383,24 @@
                     </div>
                 </a>
 
-                <!-- Coordinator Switch -->
-                {% if user.is_superuser%}
-                <div class="switch-container">
-                    <label for="coordinator-switch-{{ employee.id }}">Coordinator</label>
-                    <label class="switch">
-                        <input type="checkbox" id="coordinator-switch-{{ employee.id }}" {% if employee.coordinator %}checked{% endif %}>
-                        <span class="slider round"></span>
-                    </label>
+                <div class="employee-actions {% if user.is_superuser %}with-delete{% endif %}">
+                    <a href="{% url 'employee_progress' employee.id %}" class="view-progress-btn" title="View Task Progress Chart">
+                        <i class="fas fa-chart-bar"></i> View Progress
+                    </a>
+
+                    <!-- Coordinator Switch -->
+                    {% if user.is_superuser %}
+                    <div class="switch-container">
+                        <label for="coordinator-switch-{{ employee.id }}">Coordinator</label>
+                        <label class="switch">
+                            <input type="checkbox" id="coordinator-switch-{{ employee.id }}" {% if employee.coordinator %}checked{% endif %}>
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                    {% endif %}
                 </div>
 
+                {% if user.is_superuser %}
                 <!-- Delete button -->
                 <div class="delete-icon-container" role="button" tabindex="0" aria-label="Remove {{ employee.name }}" data-id="{{ employee.id }}" data-name="{{ employee.name }}" onclick="openModal(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openModal(this);}">
                     <i class="fas fa-trash-alt delete-icon" aria-hidden="true"></i>
