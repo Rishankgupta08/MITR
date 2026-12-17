@@ -5,6 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Login - Task Management System</title>
+  <link rel="icon" type="image/png" href="{% static 'mitr_logo.png' %}">
   <style>
     *{box-sizing:border-box}
     body{margin:0;min-height:100vh;background:#172127;color:#253238;font-family:Arial,Helvetica,sans-serif;display:grid;place-items:center;padding:24px}
@@ -130,11 +131,17 @@
     .remember{display:inline-flex;align-items:center;gap:8px;margin:0;cursor:pointer;line-height:1.2;white-space:nowrap}
     .remember input{width:15px;height:15px;margin:0;flex-shrink:0;cursor:pointer}
     .forgot{white-space:nowrap;line-height:1.2}
-    .brand{flex-direction:column;align-items:flex-start;gap:8px}
-    .mark{width:auto;height:38px;padding:0 14px;font-size:16px;letter-spacing:2px;transform:none;border-radius:10px}
-    .brand-name{font-size:15px;letter-spacing:1.4px}
+    .visual{display:flex;align-items:center;justify-content:center;padding:42px}
+    .brand{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:26px}
+    .mark{width:180px;height:180px;padding:20px;border:1.5px solid rgba(27,45,39,.22);border-radius:30px;background:rgba(255,255,255,.52);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;transform:none;box-shadow:0 14px 36px rgba(27,45,39,.09)}
+    .mark img{width:100%;height:100%;object-fit:contain;display:block}
+    .brand-name{font-size:19px;letter-spacing:3.2px;text-transform:uppercase;line-height:1.3;color:#1b2d27}
     @media(max-width:780px){
       .frame{height:auto;min-height:100vh;max-height:none}
+      .visual{height:auto;padding:30px 24px}
+      .brand{gap:14px}
+      .mark{width:96px;height:96px;padding:12px;border-radius:20px}
+      .brand-name{font-size:15px;letter-spacing:2.2px}
       .right{height:auto;overflow:visible;padding:36px 24px 48px}
       .form-wrap{height:auto;max-width:440px}
       .view,.register-wrap{max-height:none;overflow:visible;padding-right:0}
@@ -145,30 +152,9 @@
   <main class="frame">
     <section class="visual">
       <div class="brand">
-        <div class="mark">MITR</div>
+        <div class="mark"><img src="{% static 'mitr_logo.png' %}" alt="MITR"></div>
         <div class="brand-name">Task Management</div>
       </div>
-      <svg class="art" viewBox="0 0 600 450" role="img" aria-label="Minimal illustration of a calm, organized workspace">
-        <ellipse cx="300" cy="378" rx="210" ry="23" fill="#d7dfdb"/>
-        <rect x="130" y="105" width="340" height="225" rx="18" fill="#f7f7f3" stroke="#d1dad5" stroke-width="2"/>
-        <rect x="154" y="129" width="292" height="176" rx="9" fill="#e9efeb"/>
-        <rect x="178" y="153" width="110" height="128" rx="7" fill="#dce6e1"/>
-        <circle cx="205" cy="180" r="8" fill="#78968a"/>
-        <path d="M222 178h47M191 202h75M191 219h63M191 253h54" stroke="#9eafa7" stroke-width="5" stroke-linecap="round"/>
-        <rect x="303" y="153" width="119" height="52" rx="7" fill="#f8f8f4"/>
-        <circle cx="320" cy="171" r="5" fill="#78968a"/>
-        <path d="M335 171h67M319 187h81" stroke="#b3c0b9" stroke-width="4" stroke-linecap="round"/>
-        <rect x="303" y="217" width="119" height="64" rx="7" fill="#f8f8f4"/>
-        <path d="M320 238h81M320 255h55" stroke="#b3c0b9" stroke-width="4" stroke-linecap="round"/>
-        <path d="M300 330v29m-80 0h160" stroke="#8a9991" stroke-width="8" stroke-linecap="round"/>
-        <path d="M90 342h420" stroke="#72847b" stroke-width="10" stroke-linecap="round"/>
-        <path d="M112 342v45m378-45v45" stroke="#8a9991" stroke-width="8" stroke-linecap="round"/>
-        <path d="M75 385h75m300 0h75" stroke="#8a9991" stroke-width="8" stroke-linecap="round"/>
-        <path d="M520 308q-18-23-36 0v34h36z" fill="#9cad9f"/>
-        <path d="M488 342h42l-5 42h-32z" fill="#74887c"/>
-        <path d="M82 280q-15-39 8-58m-7 58q-27-27-34-51m39 52q5-33 31-47" fill="none" stroke="#849b8c" stroke-width="7" stroke-linecap="round"/>
-        <path d="M62 280h42l-5 39H68z" fill="#aab9ae"/>
-      </svg>
     </section>
 
     <section class="right">

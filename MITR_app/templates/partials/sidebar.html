@@ -1,6 +1,9 @@
+{% load static %}
 <div class="sidebar">
   <div class="sidebar-brand">
-    <div class="sidebar-mark">MITR</div>
+    <div class="sidebar-mark">
+      <img src="{% static 'mitr_logo.png' %}" alt="MITR" class="sidebar-logo-img">
+    </div>
     <div class="sidebar-brand-title">Task Management</div>
   </div>
   <button class="sidebar-btn collapse-btn" aria-label="Toggle sidebar" aria-expanded="true" type="button">
