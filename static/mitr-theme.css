@@ -334,6 +334,15 @@ body::before {
   padding-right: 0;
 }
 
+.dashboard > .container,
+.main-content > .container {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+}
+
 /* Header Bar */
 .dashboard-header {
   display: flex;
