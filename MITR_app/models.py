@@ -187,3 +187,30 @@ class TaskComment(models.Model):
     def __str__(self):
         return f"{self.author_name or self.author} on {self.task}: {self.message[:30]}"
 
+class Notification(models.Model):
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='notifications',
+    )
+    sender_name = models.CharField(max_length=150, blank=True, default='')
+    sender_role = models.CharField(max_length=30, blank=True, default='')
+    task = models.ForeignKey(
+        Task,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='notifications',
+    )
+    title = models.CharField(max_length=200)
+    message = models.TextField()
+    link = models.CharField(max_length=255, blank=True, default='')
+    is_read = models.BooleanField(default=False, db_index=True)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"To {self.recipient} - {self.title} ({'read' if self.is_read else 'unread'})"
+

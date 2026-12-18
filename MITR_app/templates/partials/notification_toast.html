@@ -1,0 +1,225 @@
+<div class="mitr-slide-toast-container" id="mitrSlideToastContainer" aria-live="polite"></div>
+
+<script>
+(function() {
+  if (window.__mitrNotificationsInitialized) return;
+  window.__mitrNotificationsInitialized = true;
+
+  const POLL_URL = "{% url 'notifications_poll' %}";
+  const MARK_ALL_URL = "{% url 'mark_all_notifications_read' %}";
+  const READ_URL_TEMPLATE = "{% url 'mark_notification_read' 0 %}";
+  const SEEN_STORAGE_KEY = "mitr_popped_notif_ids";
+
+  function getCsrfToken() {
+    const wrapper = document.getElementById('mitrNotifWrapper');
+    const attrToken = wrapper ? wrapper.getAttribute('data-csrf-token') : '';
+    if (attrToken) return attrToken;
+    const input = document.querySelector('input[name="csrfmiddlewaretoken"]');
+    if (input && input.value) return input.value;
+    const match = document.cookie.split('; ').find(r => r.startsWith('csrftoken='));
+    return match ? decodeURIComponent(match.split('=')[1]) : '';
+  }
+
+  function getPoppedSet() {
+    try {
+      const raw = sessionStorage.getItem(SEEN_STORAGE_KEY);
+      return new Set(raw ? JSON.parse(raw) : []);
+    } catch (e) {
+      return new Set();
+    }
+  }
+
+  function savePoppedSet(setObj) {
+    try {
+      const arr = Array.from(setObj).slice(-60);
+      sessionStorage.setItem(SEEN_STORAGE_KEY, JSON.stringify(arr));
+    } catch (e) {}
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function buildReadUrl(id) {
+    return READ_URL_TEMPLATE.replace('/0/read/', '/' + id + '/read/');
+  }
+
+  function markNotificationRead(id) {
+    return fetch(buildReadUrl(id), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'X-CSRFToken': getCsrfToken(),
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+    }).then(r => r.ok ? r.json() : null).catch(() => null);
+  }
+
+  function showSlideToast(notif) {
+    const container = document.getElementById('mitrSlideToastContainer');
+    if (!container) return;
+
+    const toast = document.createElement('div');
+    toast.className = 'mitr-slide-toast';
+    toast.innerHTML = `
+      <span class="mitr-toast-blue-dot"></span>
+      <div class="mitr-toast-content">
+        <div class="mitr-toast-header">
+          <span class="mitr-toast-title">${escapeHtml(notif.title)}</span>
+          ${notif.sender_role ? `<span class="mitr-notif-role-tag">${escapeHtml(notif.sender_role)}</span>` : ''}
+        </div>
+        <div class="mitr-toast-msg">${escapeHtml(notif.message)}</div>
+        <div class="mitr-toast-meta">${notif.sender_name ? escapeHtml(notif.sender_name) + ' &bull; ' : ''}${escapeHtml(notif.created_at)}</div>
+      </div>
+      <button type="button" class="mitr-toast-close" aria-label="Dismiss">&times;</button>
+    `;
+
+    toast.addEventListener('click', function(e) {
+      if (e.target.closest('.mitr-toast-close')) {
+        e.stopPropagation();
+        toast.classList.add('closing');
+        setTimeout(() => toast.remove(), 250);
+        return;
+      }
+      markNotificationRead(notif.id).finally(() => {
+        window.location.href = notif.link || '/dashboard/';
+      });
+    });
+
+    container.prepend(toast);
+    requestAnimationFrame(() => toast.classList.add('visible'));
+
+    setTimeout(() => {
+      if (document.body.contains(toast)) {
+        toast.classList.add('closing');
+        setTimeout(() => toast.remove(), 260);
+      }
+    }, 7000);
+  }
+
+  function updateBellUI(data) {
+    if (!data) return;
+    const blueDot = document.getElementById('mitrNotifBlueDot');
+    const countPill = document.getElementById('mitrNotifCountPill');
+    const listEl = document.getElementById('mitrNotifList');
+
+    if (blueDot) {
+      blueDot.classList.toggle('hidden', data.unread_count <= 0);
+    }
+    if (countPill) {
+      countPill.textContent = data.unread_count;
+      countPill.classList.toggle('hidden', data.unread_count <= 0);
+    }
+    if (listEl) {
+      if (!data.notifications || data.notifications.length === 0) {
+        listEl.innerHTML = '<div class="mitr-notif-empty">No notifications yet.</div>';
+      } else {
+        listEl.innerHTML = data.notifications.map(n => `
+          <a href="${escapeHtml(n.link)}" class="mitr-notif-item ${n.is_read ? '' : 'unread'}" data-notif-id="${n.id}">
+            <span class="mitr-notif-item-dot ${n.is_read ? 'read' : ''}"></span>
+            <div class="mitr-notif-item-body">
+              <div class="mitr-notif-item-title">
+                <span>${escapeHtml(n.title)}</span>
+                ${n.sender_role ? `<span class="mitr-notif-role-tag">${escapeHtml(n.sender_role)}</span>` : ''}
+              </div>
+              <div class="mitr-notif-item-msg">${escapeHtml(n.message)}</div>
+              <div class="mitr-notif-item-time">${n.sender_name ? escapeHtml(n.sender_name) + ' &bull; ' : ''}${escapeHtml(n.created_at)}</div>
+            </div>
+          </a>
+        `).join('');
+      }
+    }
+
+    // Pop out any newly arrived unread notifications on the top-right slidebar
+    const popped = getPoppedSet();
+    let changed = false;
+    (data.notifications || []).slice(0, 3).reverse().forEach(n => {
+      if (!n.is_read && !popped.has(n.id)) {
+        popped.add(n.id);
+        changed = true;
+        showSlideToast(n);
+      }
+    });
+    if (changed) savePoppedSet(popped);
+  }
+
+  function pollNotifications() {
+    fetch(POLL_URL, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+      .then(r => r.ok ? r.json() : null)
+      .then(updateBellUI)
+      .catch(() => {});
+  }
+
+  document.addEventListener('DOMContentLoaded', function() {
+    const bellBtn = document.getElementById('mitrNotifBellBtn');
+    const dropdown = document.getElementById('mitrNotifDropdown');
+    const markAllBtn = document.getElementById('mitrMarkAllReadBtn');
+
+    if (bellBtn && dropdown) {
+      bellBtn.addEventListener('click', function(e) {
+        e.stopPropagation();
+        const isOpen = dropdown.classList.toggle('open');
+        dropdown.setAttribute('aria-hidden', String(!isOpen));
+      });
+    }
+
+    document.addEventListener('click', function(e) {
+      if (dropdown && dropdown.classList.contains('open') && !e.target.closest('#mitrNotifWrapper')) {
+        dropdown.classList.remove('open');
+        dropdown.setAttribute('aria-hidden', 'true');
+      }
+      const item = e.target.closest('.mitr-notif-item');
+      if (item) {
+        const id = item.getAttribute('data-notif-id');
+        if (id) {
+          e.preventDefault();
+          const href = item.getAttribute('href') || '/dashboard/';
+          markNotificationRead(id).finally(() => {
+            window.location.href = href;
+          });
+        }
+      }
+    });
+
+    if (markAllBtn) {
+      markAllBtn.addEventListener('click', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        fetch(MARK_ALL_URL, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'X-CSRFToken': getCsrfToken(),
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+        })
+        .then(r => r.ok ? r.json() : null)
+        .then(data => {
+          if (data && data.success) {
+            const blueDot = document.getElementById('mitrNotifBlueDot');
+            const countPill = document.getElementById('mitrNotifCountPill');
+            if (blueDot) blueDot.classList.add('hidden');
+            if (countPill) {
+              countPill.textContent = '0';
+              countPill.classList.add('hidden');
+            }
+            document.querySelectorAll('.mitr-notif-item.unread').forEach(el => el.classList.remove('unread'));
+            document.querySelectorAll('.mitr-notif-item-dot').forEach(el => el.classList.add('read'));
+          }
+          pollNotifications();
+        })
+        .catch(() => {});
+      });
+    }
+
+    // Initial check for unread pop-outs + live polling every 8 seconds
+    pollNotifications();
+    setInterval(pollNotifications, 8000);
+  });
+})();
+</script>

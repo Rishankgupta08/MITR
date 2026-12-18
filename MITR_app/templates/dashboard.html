@@ -698,6 +698,7 @@
             {% if is_admin %}Admin{% elif is_coordinator %}Coordinator{% elif is_employee %}Employee{% else %}Pending Role{% endif %}
           </span>
         </div>
+        {% include "partials/notification_bell.html" %}
         <div class="logout-option">
         <form method="POST" action="{% url 'logout' %}">
             {% csrf_token %}

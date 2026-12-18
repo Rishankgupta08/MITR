@@ -4,7 +4,7 @@ from django.test import TestCase, Client
 from django.urls import reverse
 from django.contrib.auth import get_user_model
 from django.utils import timezone
-from MITR_app.models import Employee, Task, Subscription, TaskComment
+from MITR_app.models import Employee, Task, Subscription, TaskComment, Notification
 
 User = get_user_model()
 
@@ -422,10 +422,10 @@ class TestPasswordToggleAndMailScheduler(BaseTestCase):
         r = self.client.get(reverse('login_register'))
         self.assertEqual(r.status_code, 200)
         html = r.content.decode()
-        self.assertIn("togglePasswordVisibility('login-password'", html)
-        self.assertIn("togglePasswordVisibility('register-password1'", html)
-        self.assertIn("togglePasswordVisibility('register-password2'", html)
-        self.assertIn('fa-eye', html)
+        self.assertIn("toggle('login-password'", html)
+        self.assertIn("toggle('password1'", html)
+        self.assertIn("toggle('password2'", html)
+        self.assertIn('aria-label="Show password"', html)
 
     def test_scanner_sends_due_reminder_and_rolls_back_on_smtp_error(self):
         """scan_and_send_reminders advances next_reminder_date on success and rolls back on failure"""
@@ -570,3 +570,77 @@ class TestPasswordToggleAndMailScheduler(BaseTestCase):
 
         self.task_a.refresh_from_db()
         self.assertLessEqual(self.task_a.next_reminder_date, timezone.now())
+
+
+
+# In-App Notification Bell & Blue Dot Tests
+class TestInAppNotifications(BaseTestCase):
+
+    def test_comment_triggers_notifications_for_all_roles_and_isolated_by_company(self):
+        """Employee query notifies Coordinator & Admin; reply notifies Employee; CompanyB gets nothing"""
+        # 1. Employee posts query -> Coordinator & Admin of CompanyA get unread notifications
+        self.client.login(username='emp@test.com', password='Emp@1234#')
+        self.client.post(reverse('task_view', args=[self.task_a.id]), {
+            'add_comment': 'true',
+            'comment_message': 'Where is the router key?',
+        })
+
+        self.assertEqual(Notification.objects.filter(recipient=self.coord_user, is_read=False).count(), 1)
+        self.assertEqual(Notification.objects.filter(recipient=self.admin, is_read=False).count(), 1)
+        self.assertEqual(Notification.objects.filter(recipient=self.other_user).count(), 0)
+
+        # Coordinator sees blue dot (not hidden) on Dashboard & /notifications/poll/
+        self.client.login(username='coord@test.com', password='Coord@1234#')
+        dash_html = self.client.get(reverse('dashboard')).content.decode()
+        self.assertIn('id="mitrNotifBlueDot"', dash_html)
+        self.assertNotIn('class="mitr-notif-blue-dot hidden"', dash_html)
+
+        poll = self.client.get(reverse('notifications_poll')).json()
+        self.assertEqual(poll['unread_count'], 1)
+        self.assertIn('Where is the router key?', poll['notifications'][0]['message'])
+
+        # 2. Coordinator replies -> Employee gets unread notification
+        self.client.post(reverse('task_view', args=[self.task_a.id]), {
+            'add_comment': 'true',
+            'comment_message': 'Check cabinet B2.',
+        })
+        self.assertEqual(Notification.objects.filter(recipient=self.emp_user, is_read=False).count(), 1)
+
+        # 3. Employee opens task_view -> unread notification is marked read & blue dot hides
+        self.client.login(username='emp@test.com', password='Emp@1234#')
+        poll_before = self.client.get(reverse('notifications_poll')).json()
+        self.assertEqual(poll_before['unread_count'], 1)
+
+        self.client.get(reverse('task_view', args=[self.task_a.id]))
+        poll_after = self.client.get(reverse('notifications_poll')).json()
+        self.assertEqual(poll_after['unread_count'], 0)
+
+    def test_mark_single_and_mark_all_read_endpoints(self):
+        """Users can mark individual or all notifications read"""
+        n1 = Notification.objects.create(
+            recipient=self.emp_user,
+            sender_name='Test Coordinator',
+            sender_role='Coordinator',
+            task=self.task_a,
+            title='Msg 1',
+            message='First message',
+            link=reverse('task_view', args=[self.task_a.id]),
+        )
+        n2 = Notification.objects.create(
+            recipient=self.emp_user,
+            sender_name='Test Coordinator',
+            sender_role='Coordinator',
+            task=self.task_a,
+            title='Msg 2',
+            message='Second message',
+            link=reverse('task_view', args=[self.task_a.id]),
+        )
+        self.client.login(username='emp@test.com', password='Emp@1234#')
+        r1 = self.client.post(reverse('mark_notification_read', args=[n1.id]))
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r1.json()['unread_count'], 1)
+
+        r2 = self.client.post(reverse('mark_all_notifications_read'))
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(r2.json()['unread_count'], 0)
+        self.assertFalse(Notification.objects.filter(recipient=self.emp_user, is_read=False).exists())

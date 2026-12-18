@@ -1,0 +1,40 @@
+<div class="mitr-notif-wrapper" id="mitrNotifWrapper" data-csrf-token="{{ csrf_token }}">
+  <button type="button" class="mitr-notif-bell-btn" id="mitrNotifBellBtn" aria-label="Notifications" title="Notifications">
+    <i class="fas fa-bell" aria-hidden="true"></i>
+    <span class="mitr-notif-blue-dot {% if not unread_notifications_count %}hidden{% endif %}" id="mitrNotifBlueDot" title="{{ unread_notifications_count }} unread"></span>
+  </button>
+
+  <div class="mitr-notif-dropdown" id="mitrNotifDropdown" aria-hidden="true">
+    <div class="mitr-notif-dropdown-header">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span style="font-weight: 700; font-size: 14px; color: #121d1a;">Notifications</span>
+        <span class="mitr-notif-count-pill {% if not unread_notifications_count %}hidden{% endif %}" id="mitrNotifCountPill">{{ unread_notifications_count }}</span>
+      </div>
+      <button type="button" class="mitr-notif-mark-all-btn" id="mitrMarkAllReadBtn">Mark all read</button>
+    </div>
+
+    <div class="mitr-notif-dropdown-list" id="mitrNotifList">
+      {% for notif in recent_notifications %}
+      <a href="{{ notif.link|default:'/dashboard/' }}"
+         class="mitr-notif-item {% if not notif.is_read %}unread{% endif %}"
+         data-notif-id="{{ notif.id }}">
+        <span class="mitr-notif-item-dot {% if notif.is_read %}read{% endif %}"></span>
+        <div class="mitr-notif-item-body">
+          <div class="mitr-notif-item-title">
+            <span>{{ notif.title }}</span>
+            {% if notif.sender_role %}
+            <span class="mitr-notif-role-tag">{{ notif.sender_role }}</span>
+            {% endif %}
+          </div>
+          <div class="mitr-notif-item-msg">{{ notif.message|truncatechars:95 }}</div>
+          <div class="mitr-notif-item-time">
+            {% if notif.sender_name %}{{ notif.sender_name }} &bull; {% endif %}{{ notif.created_at|date:"M d, g:i a" }}
+          </div>
+        </div>
+      </a>
+      {% empty %}
+      <div class="mitr-notif-empty" id="mitrNotifEmpty">No notifications yet.</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>

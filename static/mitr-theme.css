@@ -844,3 +844,305 @@ td {
   display: flex;
   align-items: center;
 }
+
+/* =========================================================
+   Notification Bell, Blue Dot & Top-Right Slide Pop-Out
+   ========================================================= */
+.dashboard-header,
+.header {
+  position: relative;
+  z-index: 200;
+}
+
+.mitr-notif-wrapper {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.mitr-notif-bell-btn {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border-radius: 9px;
+  border: 1px solid rgba(100, 133, 117, 0.28);
+  background: rgba(255, 255, 255, 0.85);
+  color: #2c4a3f;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  cursor: pointer;
+  transition: background-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.mitr-notif-bell-btn:hover {
+  background: #ffffff;
+  transform: translateY(-1px);
+  box-shadow: 0 5px 14px rgba(37, 60, 50, 0.14);
+}
+
+.mitr-notif-blue-dot {
+  position: absolute;
+  top: 6px;
+  right: 7px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background-color: #2563eb;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.28);
+  animation: mitrPulseBlue 1.8s infinite;
+}
+
+.mitr-notif-blue-dot.hidden,
+.mitr-notif-count-pill.hidden {
+  display: none !important;
+}
+
+@keyframes mitrPulseBlue {
+  0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.5); }
+  70% { box-shadow: 0 0 0 6px rgba(37, 99, 235, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); }
+}
+
+.mitr-notif-dropdown {
+  display: none;
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  background: rgba(250, 251, 248, 0.98);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(184, 198, 190, 0.7);
+  border-radius: 12px;
+  box-shadow: 0 18px 44px rgba(8, 20, 23, 0.22);
+  z-index: 2500;
+  overflow: hidden;
+}
+
+.mitr-notif-dropdown.open {
+  display: block;
+}
+
+.mitr-notif-dropdown-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid rgba(120, 140, 130, 0.2);
+  background: rgba(233, 239, 235, 0.75);
+}
+
+.mitr-notif-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.mitr-notif-mark-all-btn {
+  background: none;
+  border: none;
+  color: #2563eb;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 5px;
+}
+
+.mitr-notif-mark-all-btn:hover {
+  background: rgba(37, 99, 235, 0.08);
+}
+
+.mitr-notif-dropdown-list {
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.mitr-notif-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 16px;
+  text-decoration: none;
+  color: #25302c;
+  border-bottom: 1px solid rgba(120, 140, 130, 0.14);
+  transition: background-color 0.18s ease;
+}
+
+.mitr-notif-item:hover {
+  background: rgba(233, 239, 235, 0.85);
+}
+
+.mitr-notif-item.unread {
+  background: rgba(239, 246, 255, 0.78);
+}
+
+.mitr-notif-item-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #2563eb;
+  margin-top: 6px;
+  flex-shrink: 0;
+}
+
+.mitr-notif-item-dot.read {
+  background: transparent;
+}
+
+.mitr-notif-item-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.mitr-notif-item-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #121d1a;
+  margin-bottom: 3px;
+}
+
+.mitr-notif-role-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(100, 133, 117, 0.16);
+  color: #2c4a3f;
+  white-space: nowrap;
+}
+
+.mitr-notif-item-msg {
+  font-size: 12.5px;
+  color: #45534c;
+  line-height: 1.35;
+  margin-bottom: 4px;
+  word-break: break-word;
+}
+
+.mitr-notif-item-time {
+  font-size: 11px;
+  color: #737d78;
+}
+
+.mitr-notif-empty {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: #737d78;
+}
+
+/* Top-Right Slide-In Pop-Out Stack */
+.mitr-slide-toast-container {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 350px;
+  max-width: calc(100vw - 32px);
+  pointer-events: none;
+}
+
+.mitr-slide-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px 14px 14px 16px;
+  background: rgba(250, 251, 248, 0.96);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(37, 99, 235, 0.28);
+  border-left: 4px solid #2563eb;
+  border-radius: 12px;
+  box-shadow: 0 14px 36px rgba(8, 20, 23, 0.24);
+  cursor: pointer;
+  transform: translateX(120%);
+  opacity: 0;
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+}
+
+.mitr-slide-toast.visible {
+  transform: translateX(0);
+  opacity: 1;
+}
+
+.mitr-slide-toast.closing {
+  transform: translateX(120%);
+  opacity: 0;
+}
+
+.mitr-toast-blue-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #2563eb;
+  margin-top: 5px;
+  flex-shrink: 0;
+}
+
+.mitr-toast-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.mitr-toast-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+.mitr-toast-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #121d1a;
+}
+
+.mitr-toast-msg {
+  font-size: 12.5px;
+  color: #2e3834;
+  line-height: 1.35;
+  margin-bottom: 4px;
+  word-break: break-word;
+}
+
+.mitr-toast-meta {
+  font-size: 11px;
+  color: #5a6a62;
+}
+
+.mitr-toast-close {
+  background: none;
+  border: none;
+  color: #737d78;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.mitr-toast-close:hover {
+  color: #121d1a;
+}
+

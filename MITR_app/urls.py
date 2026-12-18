@@ -20,4 +20,7 @@ urlpatterns = [
     path('update-coordinator/<int:employee_id>/', views.update_coordinator, name='update_coordinator'),
     path('subscriptions/', views.subscriptions, name='subscriptions'),
     path('add_subscription/', views.add_subscription, name='add_subscription'),
+    path('notifications/poll/', views.notifications_poll, name='notifications_poll'),
+    path('notifications/<int:notification_id>/read/', views.mark_notification_read, name='mark_notification_read'),
+    path('notifications/read-all/', views.mark_all_notifications_read, name='mark_all_notifications_read'),
 ] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

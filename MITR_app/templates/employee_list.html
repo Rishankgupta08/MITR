@@ -337,7 +337,8 @@
                         {% if is_superuser %}Admin{% elif employee.coordinator %}Coordinator{% elif is_employee %}Employee{% else %}Pending Role{% endif %}
                     </span>
                 </div>
-                <div class="logout-option">
+                {% include "partials/notification_bell.html" %}
+        <div class="logout-option">
                 <form method="POST" action="{% url 'logout' %}">
                     {% csrf_token %}
                     <button type="submit" class="logout-btn" aria-label="Log out"><i class="fas fa-sign-out-alt" aria-hidden="true"></i></button>

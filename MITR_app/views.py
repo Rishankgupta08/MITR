@@ -5,7 +5,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
 from django.urls import reverse
 from django.utils import timezone
-from .models import Task, Employee, Subscription, TaskComment
+from .models import Task, Employee, Subscription, TaskComment, Notification
 from .forms import TaskForm, RegistrationForm, LoginForm, EmployeeForm
 from .decorators import admin_required, coordinator_or_admin_required
 from django.contrib import messages
@@ -178,6 +178,51 @@ def logout_view(request):
     logout(request)
     return redirect('login_register')
 
+def _resolve_user_for_employee(emp):
+    if not emp:
+        return None
+    if emp.user_id:
+        return emp.user
+    if emp.email:
+        return User.objects.filter(email__iexact=emp.email).first()
+    return None
+
+
+def create_task_notifications(task, actor_user, sender_name, sender_role, title, message, notify_target='employee'):
+    recipients = {}
+    if notify_target in ('employee', 'all'):
+        emp_user = _resolve_user_for_employee(task.employee)
+        if emp_user and emp_user.id != actor_user.id:
+            recipients[emp_user.id] = emp_user
+
+    if notify_target in ('managers', 'all'):
+        company = task.employee.company if task.employee else getattr(actor_user, 'company', '')
+        for coord_emp in Employee.objects.filter(company=company, coordinator=True).select_related('user'):
+            u = _resolve_user_for_employee(coord_emp)
+            if u and u.id != actor_user.id:
+                recipients[u.id] = u
+        for admin_u in User.objects.filter(is_superuser=True):
+            if (not company or not admin_u.company or admin_u.company == company) and admin_u.id != actor_user.id:
+                recipients[admin_u.id] = admin_u
+
+    if not recipients:
+        return
+
+    task_link = reverse('task_view', args=[task.id])
+    Notification.objects.bulk_create([
+        Notification(
+            recipient=u,
+            sender_name=sender_name,
+            sender_role=sender_role,
+            task=task,
+            title=title[:200],
+            message=message,
+            link=task_link,
+        )
+        for u in recipients.values()
+    ])
+
+
 def get_available_companies(default_company='NTPL'):
     companies = set()
     if default_company:
@@ -298,6 +343,17 @@ def dashboard_view(request):
                 task.task_id = timezone.now().astimezone(pytz.timezone('Asia/Kolkata')).strftime('%d%m%Y%H%M%S')
                 task.save()
                 async_task(send_initial_email, task.id)
+                sender_role = 'Admin' if is_admin else 'Coordinator'
+                sender_name = employee.name if employee else (user.username or user.email)
+                create_task_notifications(
+                    task=task,
+                    actor_user=user,
+                    sender_name=sender_name,
+                    sender_role=sender_role,
+                    title=f"New Task Assigned: {task.title}",
+                    message=f"{sender_name} assigned you a new task (Deadline: {task.submission_date}).",
+                    notify_target='employee',
+                )
                 return redirect(f'{reverse("dashboard")}?task_added=true')
             else:
                 form_has_errors = True
@@ -387,6 +443,13 @@ def task_view(request, task_id):
                 messages.error(request, 'Access denied. You can only view your own tasks.')
                 return redirect('dashboard')
 
+    if request.method == 'GET':
+        Notification.objects.filter(
+            recipient=user,
+            task=task,
+            is_read=False,
+        ).update(is_read=True)
+
     form = TaskForm(instance=task)
     comment_error = ''
 
@@ -410,6 +473,17 @@ def task_view(request, task_id):
                     author_role=role_label,
                     message=comment_message,
                 )
+                target = 'managers' if is_employee else 'employee'
+                notif_title = f"New Query on {task.title}" if is_employee else f"New Reply on {task.title}"
+                create_task_notifications(
+                    task=task,
+                    actor_user=user,
+                    sender_name=display_name,
+                    sender_role=role_label,
+                    title=notif_title,
+                    message=comment_message[:140],
+                    notify_target=target,
+                )
                 return redirect('task_view', task_id=task.id)
         elif is_employee and 'mark_as_completed' in request.POST:
             overdue_reason = request.POST.get('overdue_reason', '').strip()
@@ -421,18 +495,50 @@ def task_view(request, task_id):
                 task.completed_date = timezone.now()
                 task.overdue_reason = overdue_reason
                 task.save()
+                display_name = employee.name if employee else (user.username or user.email)
+                create_task_notifications(
+                    task=task,
+                    actor_user=user,
+                    sender_name=display_name,
+                    sender_role='Employee',
+                    title=f"Task Ready for Verification: {task.title}",
+                    message=f"{display_name} marked this task as completed.",
+                    notify_target='managers',
+                )
                 return redirect('task_view', task_id=task.id)
         elif (is_admin or is_coordinator) and 'complete_task' in request.POST:
             task.completed = True
             task.completed_at = datetime.now()
             task.completed_by = user
             task.save()
+            role_label = 'Admin' if is_admin else 'Coordinator'
+            display_name = employee.name if employee else (user.username or user.email)
+            create_task_notifications(
+                task=task,
+                actor_user=user,
+                sender_name=display_name,
+                sender_role=role_label,
+                title=f"Task Verified Complete: {task.title}",
+                message=f"{display_name} verified and completed this task.",
+                notify_target='employee',
+            )
             return redirect('task_view', task_id=task.id)
         elif (is_admin or is_coordinator) and 'rework_task' in request.POST:
             task.rework_by = user
             task.rework_date = timezone.now()
             task.next_reminder_date = timezone.now() + task.remind_every
             task.save()
+            role_label = 'Admin' if is_admin else 'Coordinator'
+            display_name = employee.name if employee else (user.username or user.email)
+            create_task_notifications(
+                task=task,
+                actor_user=user,
+                sender_name=display_name,
+                sender_role=role_label,
+                title=f"Rework Requested: {task.title}",
+                message=f"{display_name} requested rework on this task.",
+                notify_target='employee',
+            )
             return redirect('task_view', task_id=task.id)
 
     comments = task.comments.select_related('author').all()
@@ -943,3 +1049,46 @@ def add_subscription(request):
         return redirect('subscriptions')
     except Employee.DoesNotExist:
         return redirect('dashboard')
+
+@login_required
+def notifications_poll(request):
+    qs = Notification.objects.filter(recipient=request.user)
+    unread_count = qs.filter(is_read=False).count()
+    items = [
+        {
+            'id': n.id,
+            'title': n.title,
+            'message': n.message,
+            'sender_name': n.sender_name,
+            'sender_role': n.sender_role,
+            'link': n.link or reverse('dashboard'),
+            'is_read': n.is_read,
+            'created_at': timezone.localtime(n.created_at).strftime('%b %d, %I:%M %p'),
+        }
+        for n in qs[:15]
+    ]
+    return JsonResponse({
+        'unread_count': unread_count,
+        'notifications': items,
+    })
+
+
+@login_required
+def mark_notification_read(request, notification_id):
+    notif = get_object_or_404(Notification, id=notification_id, recipient=request.user)
+    if not notif.is_read:
+        notif.is_read = True
+        notif.save(update_fields=['is_read'])
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.method == 'POST':
+        unread_count = Notification.objects.filter(recipient=request.user, is_read=False).count()
+        return JsonResponse({'success': True, 'unread_count': unread_count, 'link': notif.link or reverse('dashboard')})
+    return redirect(notif.link or 'dashboard')
+
+
+@login_required
+def mark_all_notifications_read(request):
+    if request.method == 'POST':
+        Notification.objects.filter(recipient=request.user, is_read=False).update(is_read=True)
+        return JsonResponse({'success': True, 'unread_count': 0})
+    return JsonResponse({'success': False}, status=405)
+
