@@ -2,3 +2,7 @@ venv/
 __pycache__/
 *.py[cod]
 .env
+
+full_backup_new.json
+*backup*.json
+*.sqlite3
