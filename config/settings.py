@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/4.2/ref/settings/
 
 from pathlib import Path
 import os
+import sys
 
 from decouple import config
 import dj_database_url
@@ -44,6 +45,13 @@ ALLOWED_HOSTS = [
     for host in config('ALLOWED_HOSTS', default='localhost')
     .split(',')
     if host.strip()
+]
+
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in config('CSRF_TRUSTED_ORIGINS', default='')
+    .split(',')
+    if origin.strip()
 ]
 
 # Application definition
@@ -102,16 +110,34 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Reads DATABASE_URL. Format examples:
 #   postgres://user:pass@host:5432/dbname   (production)
 #   sqlite:///./database/db.sqlite3         (development fallback)
+_supabase_db_url = config('SUPABASE_DATABASE_URL', default='').strip()
+_fallback_db_url = config(
+    'DATABASE_URL',
+    default=f'sqlite:///{BASE_DIR / "database" / "db.sqlite3"}',
+).strip()
+_active_db_url = _supabase_db_url or _fallback_db_url
+
+if 'test' in sys.argv and 'supabase.com' in _active_db_url:
+    # Supabase shared pooler does not allow CREATE DATABASE test_postgres;
+    # fall back to local Postgres (if configured) or in-memory SQLite during test runs.
+    _active_db_url = (
+        _fallback_db_url
+        if 'supabase.com' not in _fallback_db_url
+        else 'sqlite:///:memory:'
+    )
+
 DATABASES = {
-    'default': dj_database_url.config(
-        default=config(
-            'DATABASE_URL',
-            default=f'sqlite:///{BASE_DIR / "database" / "db.sqlite3"}',
-        ),
+    'default': dj_database_url.parse(
+        _active_db_url,
         conn_max_age=600,
         conn_health_checks=True,
     )
 }
+
+# Supabase project metadata (non-secret URLs / publishable key)
+SUPABASE_URL = config('SUPABASE_URL', default='')
+SUPABASE_PUBLISHABLE_KEY = config('SUPABASE_PUBLISHABLE_KEY', default='')
+SUPABASE_JWKS_URL = config('SUPABASE_JWKS_URL', default='')
 
 # Password validation
 # https://docs.djangoproject.com/en/4.2/ref/settings/#auth-password-validators
@@ -171,9 +197,10 @@ AUTH_USER_MODEL = 'MITR_app.CustomUser'
 EMAIL_HOST = config('EMAIL_HOST', default='smtp.gmail.com')
 EMAIL_PORT = config('EMAIL_PORT', default=587, cast=int)
 EMAIL_USE_TLS = config('EMAIL_USE_TLS', default=True, cast=bool)
-EMAIL_HOST_USER = config('EMAIL_HOST_USER', default='mitr.taskreminder@gmail.com')
+EMAIL_HOST_USER = config('EMAIL_HOST_USER', default='mitr.taskreminder@gmail.com').strip()
 # Application password / credential. NEVER hardcode this value.
-EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD', default='')
+# Strip spaces automatically so Google's "xxxx xxxx xxxx xxxx" App Password format works directly.
+EMAIL_HOST_PASSWORD = ''.join(config('EMAIL_HOST_PASSWORD', default='').split())
 DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default=EMAIL_HOST_USER)
 EMAIL_TIMEOUT = config('EMAIL_TIMEOUT', default=10, cast=int)
 

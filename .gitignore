@@ -6,3 +6,6 @@ __pycache__/
 full_backup_new.json
 *backup*.json
 *.sqlite3
+
+*.dump
+local_pg_backup*

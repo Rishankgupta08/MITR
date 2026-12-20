@@ -18,3 +18,7 @@ media/
 *.md
 README*
 
+*.dump
+local_pg_backup*
+*backup*.json
+supabase/.temp/
