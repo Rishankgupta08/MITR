@@ -1,4 +1,4 @@
-{% load static %}
+{% load static %}{% load idempotency %}
 <!doctype html>
 <html lang="en">
 <head>
@@ -170,7 +170,7 @@
 
         <!-- Login Form -->
         <form id="login" method="POST" action="{% url 'login_register' %}" class="view{% if active_form == 'login' %} active{% endif %}">
-          {% csrf_token %}
+          {% csrf_token %}{% idempotency_token %}
           <button class="back" type="button" onclick="show('welcome')">← Back</button>
           <h1>Login</h1>
 
@@ -203,7 +203,7 @@
 
         <!-- Register Form -->
         <form id="register" method="POST" action="{% url 'login_register' %}" class="view register-wrap{% if active_form == 'register' %} active{% endif %}">
-          {% csrf_token %}
+          {% csrf_token %}{% idempotency_token %}
           <button class="back" type="button" onclick="show('welcome')">← Back</button>
           <h1>Register</h1>
           <p class="intro">Create your account</p>
@@ -331,5 +331,6 @@
       }
     });
   </script>
+  <script src="{% static 'mitr-single-submit.js' %}"></script>
 </body>
 </html>

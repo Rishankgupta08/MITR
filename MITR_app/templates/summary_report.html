@@ -259,7 +259,7 @@
                     <div style="display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px;">
                         <!-- First Form -->
                         <form method="get" onsubmit="return validateDateField()" style="margin: 0; display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; flex-shrink: 0;">
-                            {% if user.is_superuser %}
+                            {% if available_companies|length > 1 %}
                             <label for="report_company" style="white-space: nowrap; font-weight: 600; font-size: 13px;">Company:</label>
                             <select id="report_company" name="company" onchange="this.form.submit()" style="height: 38px; padding: 0 10px; font-size: 13px;">
                                 {% for comp in available_companies %}

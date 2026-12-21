@@ -39,19 +39,27 @@ def _format_task_details(task):
     )
 
 
-def send_initial_email(task_id=None):
-    """Sent immediately via django-q2 queue when a new task is assigned."""
+def _send_assignment_email(task, connection=None):
+    """Email the employee that a task was assigned to them - exactly once.
+
+    The `assignment_email_sent` flag is claimed atomically together with the
+    send: if SMTP fails the claim is rolled back, so the periodic scanner (or a
+    queue retry) delivers it later. If it succeeds no second mail is ever sent.
+    Returns True when a mail was sent by this call.
+    """
+    from django.db import transaction
     from .models import Task
 
-    if task_id is None:
-        logger.error("Initial Email not sent: task_id is None")
-        return
+    if not task.employee or not task.employee.email:
+        logger.warning(f"Assignment email skipped for task {task.id}: no employee email")
+        return False
 
-    try:
-        task = Task.objects.select_related('employee').get(id=task_id)
-        if not task.employee or not task.employee.email:
-            logger.warning(f"Initial email skipped for task {task_id}: no employee email")
-            return
+    with transaction.atomic():
+        claimed = Task.objects.filter(
+            id=task.id, assignment_email_sent=False
+        ).update(assignment_email_sent=True)
+        if claimed != 1:
+            return False  # already delivered (queue + scanner never double send)
 
         message = f"""Dear {task.employee.name},
 
@@ -65,14 +73,31 @@ Thank you.
 
 {EMAIL_SIGNATURE}
 """
-        send_mail(
+        sent = send_mail(
             subject=f"NEW TASK ASSIGNED: {task.title}",
             message=message,
             from_email=settings.DEFAULT_FROM_EMAIL,
             recipient_list=[task.employee.email],
             fail_silently=False,
+            connection=connection,
         )
-        logger.info(f"Initial email sent for task {task_id}")
+        if not sent:
+            raise RuntimeError(f"send_mail returned 0 for assignment of task {task.id}")
+    logger.info(f"Assignment email sent for task {task.id} to {task.employee.email}")
+    return True
+
+
+def send_initial_email(task_id=None):
+    """Sent immediately via django-q2 queue when a new task is assigned."""
+    from .models import Task
+
+    if task_id is None:
+        logger.error("Initial Email not sent: task_id is None")
+        return
+
+    try:
+        task = Task.objects.select_related('employee').get(id=task_id)
+        _send_assignment_email(task)
     except Exception as e:
         logger.error(f"Error sending initial email for task {task_id}: {e}")
         raise
@@ -112,13 +137,32 @@ def scan_and_send_reminders():
         .select_related('employee')
     )
 
-    if not due_tasks and not overdue_tasks:
+    # Safety net for the "you have been assigned" mail: if the immediate queued
+    # mail failed or was lost (SMTP hiccup, worker restart), retry for 24 hours.
+    pending_assignments = list(
+        Task.objects.filter(
+            assignment_email_sent=False,
+            employee__isnull=False,
+            employee__email__gt='',
+            date_added__gte=now - timedelta(hours=24),
+            date_added__lte=now - timedelta(seconds=60),
+        ).select_related('employee')
+    )
+
+    if not due_tasks and not overdue_tasks and not pending_assignments:
         return
 
     connection = _open_smtp_connection("scan_and_send_reminders")
     if connection is None:
         return
     try:
+        # 0. Assignment mails that did not go out yet
+        for task in pending_assignments:
+            try:
+                _send_assignment_email(task, connection=connection)
+            except Exception as e:
+                logger.error(f"Assignment email failed for task {task.id} (will retry): {e}")
+
         # 1. Recurring interval reminders (every `remind_every` until completed)
         for task in due_tasks:
             try:
@@ -338,9 +382,11 @@ To continue enjoying uninterrupted access to our services, we invite you to rene
 
 def check_ended_subscriptions():
     from django.db import transaction
-    from .models import Subscription
+    from .models import Subscription, SubmissionToken
 
     now = timezone.now()
+    # Housekeeping: idempotency keys are only needed for a few minutes.
+    SubmissionToken.objects.filter(created_at__lt=now - timedelta(days=7)).delete()
     ended_subscriptions = list(
         Subscription.objects.filter(end_date__lte=now, end_notification_sent=False)
     )

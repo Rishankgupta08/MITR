@@ -1,3 +1,4 @@
+{% load idempotency %}
 {% load static %}
 <!DOCTYPE html>
 <html lang="en">
@@ -58,7 +59,7 @@
     <div class="container">
         <h2>Add Employee</h2>
         <form method="post">
-            {% csrf_token %}
+            {% csrf_token %}{% idempotency_token %}
             <div class="form-group">
                 <label for="name">Name:</label>
                 <input type="text" id="name" name="name" required>
@@ -71,8 +72,13 @@
                 <label for="phone_number">Phone Number:</label>
                 <input type="text" id="phone_number" name="phone_number" required>
             </div>
+            <div class="form-group">
+                <label for="address">Address (optional):</label>
+                <input type="text" id="address" name="address">
+            </div>
             <button type="submit">Add Employee</button>
         </form>
     </div>
+<script src="{% static 'mitr-single-submit.js' %}"></script>
 </body>
 </html>

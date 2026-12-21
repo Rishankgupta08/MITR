@@ -644,3 +644,252 @@ class TestInAppNotifications(BaseTestCase):
         self.assertEqual(r2.status_code, 200)
         self.assertEqual(r2.json()['unread_count'], 0)
         self.assertFalse(Notification.objects.filter(recipient=self.emp_user, is_read=False).exists())
+
+
+# ---------------------------------------------------------------------------
+# Production bug-fix round: idempotency, admin company isolation,
+# admin-only employee edit, assignment e-mail outbox, page preservation.
+# ---------------------------------------------------------------------------
+class TestProductionBugFixes(BaseTestCase):
+
+    def _task_payload(self, title, key=None):
+        data = {
+            'taskForm': 'Submit',
+            'title': title,
+            'description': 'Idempotency check',
+            'email': 'client@x.com',
+            'client_company': 'Client X',
+            'client_phone_number': '9876543210',
+            'client_address': 'Somewhere',
+            'employee': self.employee.id,
+            'remind_every': str(timedelta(hours=2)),
+            'submission_date': (date.today() + timedelta(days=3)).strftime('%Y-%m-%d'),
+        }
+        if key:
+            data['idempotency_key'] = key
+        return data
+
+    # ---- 1. idempotency -----------------------------------------------------
+    def test_forms_render_idempotency_key(self):
+        self.client.login(username='coord@test.com', password='Coord@1234#')
+        html = self.client.get(reverse('dashboard')).content.decode()
+        self.assertIn('name="idempotency_key"', html)
+        self.assertIn('mitr-single-submit.js', html)
+
+    def test_double_submit_creates_only_one_task(self):
+        self.client.login(username='coord@test.com', password='Coord@1234#')
+        payload = self._task_payload('Double Click Task', key='abc123unique')
+        r1 = self.client.post(reverse('dashboard'), payload)
+        r2 = self.client.post(reverse('dashboard'), payload)
+        self.assertEqual(r1.status_code, 302)
+        self.assertEqual(r2.status_code, 302)
+        self.assertEqual(Task.objects.filter(title='Double Click Task').count(), 1)
+
+    def test_different_keys_still_create_separate_tasks(self):
+        self.client.login(username='coord@test.com', password='Coord@1234#')
+        self.client.post(reverse('dashboard'), self._task_payload('Legit Task One', key='key-one'))
+        self.client.post(reverse('dashboard'), self._task_payload('Legit Task Two', key='key-two'))
+        self.assertEqual(Task.objects.filter(title__startswith='Legit Task').count(), 2)
+
+    def test_double_comment_submit_creates_one_comment(self):
+        self.client.login(username='emp@test.com', password='Emp@1234#')
+        url = reverse('task_view', args=[self.task_a.id])
+        payload = {'add_comment': 'true', 'comment_message': 'Need help once', 'idempotency_key': 'comment-key-1'}
+        self.client.post(url, payload)
+        self.client.post(url, payload)
+        self.assertEqual(TaskComment.objects.filter(task=self.task_a, message='Need help once').count(), 1)
+
+    def test_double_subscription_submit_creates_one_subscription(self):
+        self.client.login(username='coord@test.com', password='Coord@1234#')
+        payload = {
+            'subscription_type': 'netflix', 'description': 'Dup sub', 'ending_reminder': '1 Week',
+            'customer_name': 'Dup Customer', 'customer_email': 'dup@a.com', 'customer_phone': '9000000009',
+            'end_date': (date.today() + timedelta(days=40)).strftime('%Y-%m-%d'),
+            'idempotency_key': 'sub-key-1',
+        }
+        self.client.post(reverse('add_subscription'), payload)
+        self.client.post(reverse('add_subscription'), payload)
+        self.assertEqual(Subscription.objects.filter(customer_name='Dup Customer').count(), 1)
+
+    # ---- 2. admin is locked to own company ---------------------------------
+    def test_admin_cannot_switch_company_or_see_other_company_data(self):
+        self.client.login(username='admin@test.com', password='Admin@1234#')
+        html = self.client.get(reverse('dashboard') + '?company=CompanyB').content.decode()
+        self.assertIn('Task Alpha', html)
+        self.assertNotIn('Task Beta', html)
+        subs = self.client.get(reverse('subscriptions') + '?company=CompanyB').content.decode()
+        self.assertNotIn('Customer Beta', subs)
+        self.assertIn('Customer Alpha', subs)
+        emps = self.client.get(reverse('employee_list') + '?company=CompanyB').content.decode()
+        self.assertNotIn('Other Employee', emps)
+        report = self.client.get(reverse('summary_report') + '?company=CompanyB').content.decode()
+        self.assertNotIn('Task Beta', report)
+
+    def test_admin_cannot_open_or_modify_other_company_records(self):
+        self.client.login(username='admin@test.com', password='Admin@1234#')
+        r = self.client.get(reverse('task_view', args=[self.task_b.id]))
+        self.assertEqual(r.status_code, 302)  # access denied -> dashboard
+        r = self.client.post(reverse('task_view', args=[self.task_b.id]),
+                             {'complete_task': 'true'})
+        self.task_b.refresh_from_db()
+        self.assertFalse(self.task_b.completed)
+        r = self.client.post(reverse('delete_task', args=[self.task_b.id]))
+        self.assertEqual(r.status_code, 404)
+        self.assertTrue(Task.objects.filter(id=self.task_b.id).exists())
+        r = self.client.post(reverse('set_incomplete', args=[self.task_b.id]))
+        self.assertEqual(r.status_code, 404)
+        r = self.client.get(reverse('employee_progress', args=[self.other_emp.id]))
+        self.assertEqual(r.status_code, 404)
+        r = self.client.post(reverse('confirm_remove_employee', args=[self.other_emp.id]))
+        self.assertEqual(r.status_code, 404)
+        self.assertTrue(Employee.objects.filter(id=self.other_emp.id).exists())
+        r = self.client.post(reverse('update_coordinator', args=[self.other_emp.id]),
+                             {'coordinator': 'true'})
+        self.assertFalse(r.json()['success'])
+        self.other_emp.refresh_from_db()
+        self.assertFalse(self.other_emp.coordinator)
+
+    # ---- 3. only Admin edits employee details ---------------------------------------
+    def test_admin_can_edit_employee_details_and_login_email_follows(self):
+        self.client.login(username='admin@test.com', password='Admin@1234#')
+        url = reverse('edit_employee', args=[self.employee.id])
+        self.assertEqual(self.client.get(url).status_code, 200)
+        r = self.client.post(url, {
+            'name': 'Renamed Employee', 'email': 'emp.new@test.com',
+            'phone_number': '9111111111', 'address': '12 New Street, Noida',
+            'idempotency_key': 'edit-emp-1',
+        })
+        self.assertEqual(r.status_code, 302)
+        self.employee.refresh_from_db()
+        self.emp_user.refresh_from_db()
+        self.assertEqual(self.employee.name, 'Renamed Employee')
+        self.assertEqual(self.employee.phone_number, '9111111111')
+        self.assertEqual(self.employee.address, '12 New Street, Noida')
+        self.assertEqual(self.employee.email, 'emp.new@test.com')
+        self.assertEqual(self.emp_user.email, 'emp.new@test.com')
+        self.assertEqual(self.employee.company, 'CompanyA')  # company can never be changed
+
+    def test_edit_employee_rejects_email_used_by_another_account(self):
+        self.client.login(username='admin@test.com', password='Admin@1234#')
+        r = self.client.post(reverse('edit_employee', args=[self.employee.id]), {
+            'name': 'Test Employee', 'email': 'coord@test.com',
+            'phone_number': '9000000002', 'address': '',
+        })
+        self.assertEqual(r.status_code, 200)  # form re-rendered with error
+        self.employee.refresh_from_db()
+        self.assertEqual(self.employee.email, 'emp@test.com')
+
+    def test_coordinator_and_employee_cannot_edit_employee(self):
+        for username, password in (('coord@test.com', 'Coord@1234#'), ('emp@test.com', 'Emp@1234#')):
+            self.client.logout()
+            self.client.login(username=username, password=password)
+            url = reverse('edit_employee', args=[self.employee.id])
+            self.assertNotEqual(self.client.get(url).status_code, 200)
+            self.client.post(url, {'name': 'Hacked', 'email': 'emp@test.com', 'phone_number': '1', 'address': 'x'})
+            self.employee.refresh_from_db()
+            self.assertEqual(self.employee.name, 'Test Employee')
+
+    def test_admin_cannot_edit_other_company_employee(self):
+        self.client.login(username='admin@test.com', password='Admin@1234#')
+        r = self.client.post(reverse('edit_employee', args=[self.other_emp.id]), {
+            'name': 'Hijacked', 'email': 'other@test.com', 'phone_number': '1', 'address': '',
+        })
+        self.assertEqual(r.status_code, 404)
+        self.other_emp.refresh_from_db()
+        self.assertEqual(self.other_emp.name, 'Other Employee')
+
+    # ---- 4. assignment e-mail always reaches the employee --------------------------
+    def test_assignment_mail_goes_to_employee_once_and_scanner_retries_failures(self):
+        from django.core import mail
+        from unittest.mock import patch
+        from MITR_app.tasks import send_initial_email, scan_and_send_reminders
+
+        t = Task.objects.create(
+            title='Assign Mail Task', description='d', email='c@x.com', employee=self.employee,
+            remind_every=timedelta(hours=5), submission_date=date.today() + timedelta(days=5),
+            client_company='X', client_phone_number='9000000010',
+        )
+        self.assertFalse(t.assignment_email_sent)
+
+        # Queue path fails (SMTP down) -> flag must stay False so it can be retried
+        with patch('MITR_app.tasks.send_mail', side_effect=ConnectionError('smtp down')):
+            with self.assertRaises(ConnectionError):
+                send_initial_email(t.id)
+        t.refresh_from_db()
+        self.assertFalse(t.assignment_email_sent)
+
+        # Scanner picks it up once it is older than the 60s grace period
+        Task.objects.filter(id=t.id).update(date_added=timezone.now() - timedelta(minutes=5))
+        mail.outbox.clear()
+        scan_and_send_reminders()
+        mine = [m for m in mail.outbox if m.subject == 'NEW TASK ASSIGNED: Assign Mail Task']
+        self.assertEqual(len(mine), 1)
+        self.assertEqual(mine[0].to, ['emp@test.com'])
+        t.refresh_from_db()
+        self.assertTrue(t.assignment_email_sent)
+
+        # Never delivered twice (queue + scanner)
+        mail.outbox.clear()
+        send_initial_email(t.id)
+        scan_and_send_reminders()
+        self.assertEqual([m for m in mail.outbox if 'NEW TASK ASSIGNED' in m.subject], [])
+
+    # ---- 5. editing on page N must not bounce the user back to page 1 ----------------
+    def test_back_and_redirects_keep_dashboard_page(self):
+        for i in range(22):
+            Task.objects.create(
+                title=f'Bulk Task {i}', description='d', email='c@x.com', employee=self.employee,
+                remind_every=timedelta(hours=5), submission_date=date.today() + timedelta(days=5),
+                client_company='X', client_phone_number='9000000011',
+            )
+        self.client.login(username='admin@test.com', password='Admin@1234#')
+        self.assertEqual(self.client.get(reverse('dashboard') + '?page=2').status_code, 200)
+
+        detail = self.client.get(reverse('task_view', args=[self.task_a.id]))
+        self.assertEqual(detail.context['dashboard_url'], '/dashboard/?page=2')
+        self.assertIn('href="/dashboard/?page=2"', detail.content.decode())
+
+        # Editing the task keeps the user on the task; back button still returns to page 2
+        r = self.client.post(reverse('task_view', args=[self.task_a.id]), {'complete_task': 'true'})
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(r.url, reverse('task_view', args=[self.task_a.id]))
+        detail = self.client.get(reverse('task_view', args=[self.task_a.id]))
+        self.assertEqual(detail.context['dashboard_url'], '/dashboard/?page=2')
+
+        # Deleting a task returns to the same dashboard page
+        r = self.client.post(reverse('delete_task', args=[self.task_a.id]))
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(r.url, '/dashboard/?page=2')
+
+    def test_double_login_or_stale_csrf_on_login_redirects_cleanly_while_other_routes_403(self):
+        csrf_client = Client(enforce_csrf_checks=True)
+        get_resp = csrf_client.get(reverse('login_register'))
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertIn('mitr-single-submit.js', get_resp.content.decode())
+        csrf_token = get_resp.cookies['csrftoken'].value
+
+        # First click logs in and rotates csrftoken
+        r1 = csrf_client.post(reverse('login_register'), {
+            'login': '',
+            'email': 'coord@test.com',
+            'password': 'Coord@1234#',
+            'csrfmiddlewaretoken': csrf_token,
+        })
+        self.assertEqual(r1.status_code, 302)
+
+        # Second in-flight click still carries the OLD pre-login csrf_token -> redirects to dashboard, NOT 403!
+        r2 = csrf_client.post(reverse('login_register'), {
+            'login': '',
+            'email': 'coord@test.com',
+            'password': 'Coord@1234#',
+            'csrfmiddlewaretoken': csrf_token,
+        })
+        self.assertEqual(r2.status_code, 302)
+        self.assertEqual(r2.url, reverse('dashboard'))
+
+        # Meanwhile, bad CSRF on protected endpoints still strictly returns 403
+        r3 = csrf_client.post(reverse('update_coordinator', args=[self.employee.id]), {
+            'coordinator': 'true',
+            'csrfmiddlewaretoken': 'forged-bad-token',
+        })
+        self.assertEqual(r3.status_code, 403)

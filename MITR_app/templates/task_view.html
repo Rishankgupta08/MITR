@@ -1,3 +1,4 @@
+{% load idempotency %}
 {% load static %}
 <!DOCTYPE html>
 <html lang="en">
@@ -438,7 +439,7 @@
 <body>
   <div class="header">
     <div class="header-left">
-      <a href="{% url 'dashboard' %}" class="back-btn" aria-label="Back to dashboard">
+      <a href="{{ dashboard_url|default:'/dashboard/' }}" class="back-btn" aria-label="Back to dashboard">
         <i class="fas fa-arrow-left" aria-hidden="true"></i>
       </a>
       <h1 style="color: white;">Task Details</h1>
@@ -448,26 +449,26 @@
       {% if is_admin or is_coordinator %}
         {% if not task.completed and task.employee_marked_completed %}
           <form method="POST" action="{% url 'task_view' task.id %}">
-              {% csrf_token %}
+              {% csrf_token %}{% idempotency_token %}
               <button type="submit" name="rework_task" class="rework-task-btn">Rework Task</button>
           </form>
         {% endif %}
         {% if not task.completed %}
           <form method="POST" action="{% url 'task_view' task.id %}">
-              {% csrf_token %}
+              {% csrf_token %}{% idempotency_token %}
               <button type="submit" name="complete_task" class="complete-task-btn">Complete Task</button>
           </form>
         {% endif %}
       {% endif %}
       {% if task.completed and is_admin %}
           <form method="POST" action="{% url 'set_incomplete' task.id %}">
-              {% csrf_token %}
+              {% csrf_token %}{% idempotency_token %}
               <button type="submit" class="incomplete-task-btn">Set as Incomplete</button>
           </form>
       {% endif %}
       {% if is_admin %}
         <form method="post" action="{% url 'delete_task' task.id %}">
-          {% csrf_token %}
+          {% csrf_token %}{% idempotency_token %}
           <button type="submit" class="delete-task-btn" aria-label="Delete task"><i class="fas fa-trash-alt" aria-hidden="true"></i></button>
         </form>
       {% endif %}
@@ -538,7 +539,7 @@
         
       </div>
       <form method="POST" action="{% url 'task_view' task.id %}">
-        {% csrf_token %}
+        {% csrf_token %}{% idempotency_token %}
         {% if is_employee %}
             {% if task.submission_date <= today and not task.completed %}
               <h2 id="overtimeLabel">Overdue Reason:</h2>
@@ -582,7 +583,7 @@
           <p style="color: #dc2626; font-size: 13px; margin: 0 0 8px;">{{ comment_error }}</p>
         {% endif %}
         <form method="POST" action="{% url 'task_view' task.id %}" class="comment-form">
-          {% csrf_token %}
+          {% csrf_token %}{% idempotency_token %}
           <textarea name="comment_message" class="comment-input" rows="2" placeholder="Ask a query or leave a comment on this task..." required></textarea>
           <button type="submit" name="add_comment" value="true" class="comment-submit-btn">
             <i class="fas fa-paper-plane"></i> Send
@@ -610,5 +611,6 @@
     });
   </script>
   {% include "partials/notification_toast.html" %}
+<script src="{% static 'mitr-single-submit.js' %}"></script>
 </body>
 </html>

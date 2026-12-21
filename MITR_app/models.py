@@ -72,6 +72,8 @@ class Task(models.Model):
     rework_by = models.ForeignKey(CustomUser, null=True, blank=True, on_delete=models.SET_NULL, related_name='reworked_tasks')
     rework_date = models.DateTimeField(null=True, blank=True)
     last_overdue_reminder = models.DateTimeField(null=True, blank=True)
+    # Outbox flag: True once the "you have been assigned" email was delivered.
+    assignment_email_sent = models.BooleanField(default=False, db_index=True)
 
     def save(self, *args, **kwargs):
         if self._state.adding:
@@ -116,6 +118,7 @@ class Employee(models.Model):
     phone_number = models.CharField(max_length=15)
     company = models.CharField(max_length=100, default='TO_BE_ASSIGNED')
     coordinator = models.BooleanField(default=False)
+    address = models.TextField(blank=True, default='')
 
     def __str__(self):
         return self.name
@@ -214,3 +217,22 @@ class Notification(models.Model):
     def __str__(self):
         return f"To {self.recipient} - {self.title} ({'read' if self.is_read else 'unread'})"
 
+
+class SubmissionToken(models.Model):
+    """One-time key rendered into each POST form (idempotency).
+
+    The unique key guarantees that a double click / double submit / replayed
+    request is processed only once.
+    """
+    key = models.CharField(max_length=64, unique=True)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='+',
+    )
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    def __str__(self):
+        return self.key

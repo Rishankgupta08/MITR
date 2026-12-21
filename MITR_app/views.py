@@ -5,7 +5,9 @@ from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
 from django.urls import reverse
 from django.utils import timezone
-from .models import Task, Employee, Subscription, TaskComment, Notification
+from .models import Task, Employee, Subscription, TaskComment, Notification, SubmissionToken
+from django.db import transaction, IntegrityError
+from urllib.parse import urlencode
 from .forms import TaskForm, RegistrationForm, LoginForm, EmployeeForm
 from .decorators import admin_required, coordinator_or_admin_required
 from django.contrib import messages
@@ -20,7 +22,9 @@ from django.db.models import F
 import pytz
 from django.core.paginator import Paginator
 from django.http import JsonResponse
-from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
+from django.views.decorators.cache import never_cache
+from django.views.csrf import csrf_failure as default_csrf_failure
 from datetime import datetime, timedelta
 from django.conf import settings
 from django_q.tasks import async_task
@@ -32,6 +36,100 @@ import logging
 logger = logging.getLogger(__name__)
 User = get_user_model()
 
+
+def get_user_company(user):
+    """Company that scopes everything this user may see or change."""
+    return getattr(user, 'company', '') or 'NTPL'
+
+
+def claim_submission(request):
+    """Idempotency guard for POST forms.
+
+    Every form renders a unique `idempotency_key`. The first request with a key
+    wins; a double click / replayed request with the same key returns False so
+    the caller can skip the duplicate work. Requests without a key are allowed
+    (API clients, old pages).
+    """
+    key = (request.POST.get('idempotency_key') or '').strip()[:64]
+    if not key:
+        return True
+    try:
+        with transaction.atomic():
+            SubmissionToken.objects.create(
+                key=key,
+                user=request.user if request.user.is_authenticated else None,
+            )
+    except IntegrityError:
+        logger.info("Duplicate submission ignored (key=%s)", key)
+        return False
+    return True
+
+
+def generate_task_id():
+    """Human readable task id (ddmmYYYYHHMMSS) that is guaranteed unique.
+
+    Two tasks created within the same second used to collide on the unique
+    column and crash with a 500 error; a numeric suffix resolves the clash.
+    """
+    base = timezone.now().astimezone(pytz.timezone('Asia/Kolkata')).strftime('%d%m%Y%H%M%S')
+    candidate, n = base, 1
+    while Task.objects.filter(task_id=candidate).exists():
+        n += 1
+        candidate = f"{base}{n:02d}"
+    return candidate
+
+
+def get_company_task_or_404(request, task_id):
+    """A task, but only if it belongs to the logged-in user's company."""
+    return get_object_or_404(
+        Task, id=task_id, employee__company=get_user_company(request.user)
+    )
+
+
+def get_company_employee_or_404(request, employee_id):
+    """An employee, but only if they belong to the logged-in user's company."""
+    return get_object_or_404(
+        Employee, id=employee_id, company=get_user_company(request.user)
+    )
+
+
+def remember_dashboard_page(request):
+    """Remember which dashboard page/search the user was on (for 'Back')."""
+    params = {}
+    page = request.GET.get('page', '')
+    if page.isdigit() and int(page) > 1:
+        params['page'] = page
+    search = request.GET.get('search', '').strip()
+    if search:
+        params['search'] = search
+    url = reverse('dashboard')
+    if params:
+        url = f"{url}?{urlencode(params)}"
+    request.session['dashboard_return_url'] = url
+
+
+def get_dashboard_return_url(request):
+    return request.session.get('dashboard_return_url') or reverse('dashboard')
+
+
+def csrf_failure_view(request, reason=""):
+    """Graceful handling for double-clicked or stale-tab login/register POSTs.
+
+    When a user double-clicks Login, the first POST succeeds and rotates the
+    CSRF cookie; the second in-flight POST carries the pre-login token. Instead
+    of showing a raw 403 error page, send already-authenticated users to the
+    dashboard and unauthenticated users back to a fresh login page.
+    """
+    if request.path in ('/', '/login_register/'):
+        if getattr(request, 'user', None) is not None and request.user.is_authenticated:
+            return redirect('dashboard')
+        request.session['login_error'] = 'Your page session refreshed. Please sign in again.'
+        return redirect('login_register')
+    return default_csrf_failure(request, reason=reason)
+
+
+@never_cache
+@ensure_csrf_cookie
 def login_register_view(request):
     active_form = None
     if request.method == 'POST':
@@ -60,6 +158,8 @@ def login_register_view(request):
             register_form = RegistrationForm(request.POST)
 
             if register_form.is_valid():
+                if not claim_submission(request):
+                    return redirect('dashboard' if request.user.is_authenticated else 'login_register')
                 user = register_form.save(commit=False)
                 user.username = (
                     request.POST.get('username')
@@ -202,7 +302,7 @@ def create_task_notifications(task, actor_user, sender_name, sender_role, title,
             if u and u.id != actor_user.id:
                 recipients[u.id] = u
         for admin_u in User.objects.filter(is_superuser=True):
-            if (not company or not admin_u.company or admin_u.company == company) and admin_u.id != actor_user.id:
+            if get_user_company(admin_u) == (company or get_user_company(actor_user)) and admin_u.id != actor_user.id:
                 recipients[admin_u.id] = admin_u
 
     if not recipients:
@@ -240,25 +340,20 @@ def get_available_companies(default_company='NTPL'):
 
 
 def get_active_company(request):
-    user_company = getattr(request.user, 'company', '') or 'NTPL'
-    if not request.user.is_superuser:
-        return user_company, [user_company]
-    companies = get_available_companies(user_company)
-    req_company = request.GET.get('company')
-    if req_company and req_company in companies:
-        request.session['admin_selected_company'] = req_company
-        return req_company, companies
-    saved = request.session.get('admin_selected_company')
-    if saved and saved in companies:
-        return saved, companies
-    return user_company, companies
+    """Every role (including Admin) is locked to their own company.
+
+    The `?company=` switcher was removed on purpose: an Admin only ever sees and
+    manages the records of the company they belong to.
+    """
+    user_company = get_user_company(request.user)
+    return user_company, [user_company]
 
 
 @admin_required
 def update_coordinator(request, employee_id):
     if request.method == "POST":
         try:
-            employee = get_object_or_404(Employee, id=employee_id)
+            employee = get_company_employee_or_404(request, employee_id)
             
             # Try to get data from POST first
             coordinator_status = request.POST.get("coordinator", None)
@@ -293,6 +388,9 @@ def dashboard_view(request):
 
     user = request.user
     company, available_companies = get_active_company(request)
+
+    if request.method == 'GET':
+        remember_dashboard_page(request)
 
     # Determine role
     is_admin = user.is_superuser
@@ -338,9 +436,12 @@ def dashboard_view(request):
         if 'taskForm' in request.POST and (is_admin or is_coordinator):
             form = TaskForm(user=request.user, data=request.POST)
             if form.is_valid():
+                if not claim_submission(request):
+                    # Double click / replayed request: the task was already created.
+                    return redirect(f'{reverse("dashboard")}?task_added=true')
                 task = form.save(commit=False)
                 task.date_added = timezone.now()
-                task.task_id = timezone.now().astimezone(pytz.timezone('Asia/Kolkata')).strftime('%d%m%Y%H%M%S')
+                task.task_id = generate_task_id()
                 task.save()
                 async_task(send_initial_email, task.id)
                 sender_role = 'Admin' if is_admin else 'Coordinator'
@@ -360,6 +461,8 @@ def dashboard_view(request):
         elif 'addEmployeeForm' in request.POST and is_admin:
             employee_form = EmployeeForm(request.POST)
             if employee_form.is_valid():
+                if not claim_submission(request):
+                    return redirect(f'{reverse("dashboard")}?employee_added=true')
                 new_emp = employee_form.save(commit=False)
                 new_emp.company = company
                 new_emp.save()
@@ -399,12 +502,14 @@ def add_employee_view(request):
         return redirect('login_register')
 
     # Retrieve the logged-in user's company
-    company = request.user.company
+    company = get_user_company(request.user)
 
     if request.method == 'POST':
         # Create a form instance and populate it with data from the request
         form = EmployeeForm(request.POST)
         if form.is_valid():
+            if not claim_submission(request):
+                return redirect(f'{reverse("dashboard")}?employee_added=true')
             # Create a new employee object but don't save it yet
             employee = form.save(commit=False)
             # Associate the employee with the user's company
@@ -420,6 +525,40 @@ def add_employee_view(request):
     return render(request, 'add_employee.html', {'form': form})
 
  
+@admin_required
+def edit_employee_view(request, employee_id):
+    """Only an Admin can change an employee's details (own company only)."""
+    employee = get_company_employee_or_404(request, employee_id)
+    # Resolve the linked login account BEFORE the form mutates the instance.
+    linked_user = _resolve_user_for_employee(employee)
+
+    if request.method == 'POST':
+        form = EmployeeForm(request.POST, instance=employee)
+        if form.is_valid():
+            new_email = form.cleaned_data['email']
+            if linked_user and new_email.lower() != (linked_user.email or '').lower():
+                if User.objects.filter(email__iexact=new_email).exclude(pk=linked_user.pk).exists():
+                    form.add_error('email', 'Another account already uses this email.')
+            if not form.errors:
+                if not claim_submission(request):
+                    return redirect('employee_list')
+                with transaction.atomic():
+                    saved = form.save()
+                    if linked_user and linked_user.email != saved.email:
+                        linked_user.email = saved.email
+                        linked_user.save(update_fields=['email'])
+                messages.success(request, f'{saved.name} updated successfully.')
+                return redirect('employee_list')
+    else:
+        form = EmployeeForm(instance=employee)
+
+    return render(request, 'edit_employee.html', {
+        'form': form,
+        'employee': employee,
+        'selected_company': employee.company,
+    })
+
+
 @login_required
 def task_view(request, task_id):
     task = get_object_or_404(Task, id=task_id)
@@ -432,16 +571,16 @@ def task_view(request, task_id):
     is_coordinator = bool(is_admin or (employee and employee.coordinator))
     is_employee = bool(not is_admin and not is_coordinator)
 
-    # Strict tenant & role isolation on task details/actions
-    if not is_admin:
-        if is_coordinator:
-            if not task.employee or task.employee.company != user.company:
-                messages.error(request, 'Access denied. You cannot access another company\'s task.')
-                return redirect('dashboard')
-        else:
-            if not employee or task.employee_id != employee.id:
-                messages.error(request, 'Access denied. You can only view your own tasks.')
-                return redirect('dashboard')
+    # Strict tenant & role isolation on task details/actions.
+    # Admin and Coordinator are both limited to their OWN company.
+    if is_coordinator:
+        if not task.employee or task.employee.company != get_user_company(user):
+            messages.error(request, 'Access denied. You cannot access another company\'s task.')
+            return redirect('dashboard')
+    else:
+        if not employee or task.employee_id != employee.id:
+            messages.error(request, 'Access denied. You can only view your own tasks.')
+            return redirect('dashboard')
 
     if request.method == 'GET':
         Notification.objects.filter(
@@ -459,6 +598,8 @@ def task_view(request, task_id):
             if not comment_message:
                 comment_error = 'Please enter a message before sending.'
             else:
+                if not claim_submission(request):
+                    return redirect('task_view', task_id=task.id)
                 if is_admin:
                     role_label = 'Admin'
                 elif is_coordinator:
@@ -490,6 +631,8 @@ def task_view(request, task_id):
             if not overdue_reason and task.submission_date <= datetime.now().date():
                 form.add_error('overdue_reason', 'Reason for overdue is required if you mark the task as completed.')
             else:
+                if not claim_submission(request):
+                    return redirect('task_view', task_id=task.id)
                 task.employee_marked_completed = True
                 task.rework_date = None
                 task.completed_date = timezone.now()
@@ -507,8 +650,10 @@ def task_view(request, task_id):
                 )
                 return redirect('task_view', task_id=task.id)
         elif (is_admin or is_coordinator) and 'complete_task' in request.POST:
+            if task.completed or not claim_submission(request):
+                return redirect('task_view', task_id=task.id)
             task.completed = True
-            task.completed_at = datetime.now()
+            task.completed_at = timezone.now()
             task.completed_by = user
             task.save()
             role_label = 'Admin' if is_admin else 'Coordinator'
@@ -524,6 +669,8 @@ def task_view(request, task_id):
             )
             return redirect('task_view', task_id=task.id)
         elif (is_admin or is_coordinator) and 'rework_task' in request.POST:
+            if not claim_submission(request):
+                return redirect('task_view', task_id=task.id)
             task.rework_by = user
             task.rework_date = timezone.now()
             task.next_reminder_date = timezone.now() + task.remind_every
@@ -553,14 +700,15 @@ def task_view(request, task_id):
         'is_employee': is_employee,
         'form': form,
         'employee': employee,
+        'dashboard_url': get_dashboard_return_url(request),
     }
     return render(request, 'task_view.html', context)
 
  
 @admin_required
 def delete_task_view(request, task_id):
-    # Get the task object or return a 404 error if not found
-    task = get_object_or_404(Task, id=task_id)
+    # Only tasks of the admin's own company can be touched (404 otherwise)
+    task = get_company_task_or_404(request, task_id)
 
     # Check if the user is authorized to delete the task (e.g., only employers)
     if not request.user.is_superuser:
@@ -569,14 +717,14 @@ def delete_task_view(request, task_id):
     # Delete the task
     task.delete()
 
-    # Redirect to the dashboard or any other appropriate page after deletion
-    return redirect('dashboard')
+    # Go back to the same dashboard page/search the admin was on
+    return redirect(get_dashboard_return_url(request))
 
  
 @admin_required
 def set_incomplete_view(request, task_id):
-    # Get the task object or return a 404 error if not found
-    task = get_object_or_404(Task, id=task_id)
+    # Only tasks of the admin's own company can be touched (404 otherwise)
+    task = get_company_task_or_404(request, task_id)
 
     # Check if the user is authorized to set the task as incomplete
     # For example, only employers or users with specific permissions can do this
@@ -632,7 +780,7 @@ def employee_list_view(request):
  
 @admin_required
 def confirm_remove_employee(request, id):
-    employee = get_object_or_404(Employee, id=id)
+    employee = get_company_employee_or_404(request, id)
     if request.method == 'POST':
         employee.delete()
         messages.success(request, 'Employee removed successfully.')
@@ -645,11 +793,8 @@ def confirm_remove_employee(request, id):
 def employee_progress(request, employee_id):
     from datetime import date
 
-    # Tenant isolation: Coordinators can only view their own company's employees; Admin can view any company's employee
-    if request.user.is_superuser:
-        employee = get_object_or_404(Employee, id=employee_id)
-    else:
-        employee = get_object_or_404(Employee, id=employee_id, company=request.user.company)
+    # Tenant isolation: Admin and Coordinator can only view their own company's employees
+    employee = get_company_employee_or_404(request, employee_id)
     today = date.today()
 
     tasks = Task.objects.filter(employee=employee).order_by('-date_added')
@@ -996,6 +1141,8 @@ def add_subscription(request):
     # Check if user is superuser first
     if request.user.is_superuser:
         if request.method == 'POST':
+            if not claim_submission(request):
+                return redirect('subscriptions')
             # Convert end_date string (YYYY-MM-DD or ISO YYYY-MM-DDTHH:MM) to aware datetime
             raw_end_date = request.POST['end_date']
             end_date = datetime.fromisoformat(raw_end_date)
@@ -1025,6 +1172,8 @@ def add_subscription(request):
             return redirect('dashboard')
             
         if request.method == 'POST':
+            if not claim_submission(request):
+                return redirect('subscriptions')
             # Convert end_date string (YYYY-MM-DD or ISO YYYY-MM-DDTHH:MM) to aware datetime
             raw_end_date = request.POST['end_date']
             end_date = datetime.fromisoformat(raw_end_date)
@@ -1041,7 +1190,7 @@ def add_subscription(request):
                 customer_email=request.POST['customer_email'],
                 customer_phone=request.POST['customer_phone'],
                 end_date=end_date,
-                company=request.user.company,
+                company=get_user_company(request.user),
             )
             async_task(send_subscription_confirmation_email, subscription.id)
             return redirect('subscriptions')

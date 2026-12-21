@@ -152,7 +152,7 @@ class TaskForm(forms.ModelForm):
 class EmployeeForm(forms.ModelForm):
     class Meta:
         model = Employee
-        fields = ['name', 'email', 'phone_number']
+        fields = ['name', 'email', 'phone_number', 'address']
 
     def __init__(self, *args, **kwargs):
         self.user = kwargs.pop('user', None)

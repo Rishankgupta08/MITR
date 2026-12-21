@@ -126,12 +126,30 @@ if 'test' in sys.argv and 'supabase.com' in _active_db_url:
         else 'sqlite:///:memory:'
     )
 
-DATABASES = {
-    'default': dj_database_url.parse(
-        _active_db_url,
-        conn_max_age=600,
-        conn_health_checks=True,
+_is_supabase_pooler = '.pooler.supabase.com' in _active_db_url
+_is_schema_cmd = any(
+    cmd in sys.argv for cmd in ('migrate', 'makemigrations', 'dbshell', 'sqlmigrate')
+)
+
+if _is_supabase_pooler and not _is_schema_cmd:
+    # Use Supabase Transaction Pooler (port 6543, 200 max clients) for web & worker
+    # traffic so Session Pooler's 15-client limit (EMAXCONNSESSION) is never hit.
+    # Schema commands like `migrate` keep port 5432 (Session Mode).
+    _active_db_url = _active_db_url.replace(
+        '.pooler.supabase.com:5432/', '.pooler.supabase.com:6543/'
     )
+
+_default_db = dj_database_url.parse(
+    _active_db_url,
+    conn_max_age=0 if _is_supabase_pooler else 600,
+    conn_health_checks=not _is_supabase_pooler,
+)
+if _is_supabase_pooler:
+    # Required by Django when running behind a transaction-mode connection pooler.
+    _default_db['DISABLE_SERVER_SIDE_CURSORS'] = True
+
+DATABASES = {
+    'default': _default_db,
 }
 
 # Supabase project metadata (non-secret URLs / publishable key)
@@ -225,6 +243,7 @@ Q_CLUSTER = {
     'name': 'mitr',
     'orm': 'default',
     'workers': 2,
+    'poll': 5,
     'timeout': 120,
     'retry': 180,
     'max_attempts': 5,
@@ -234,6 +253,7 @@ Q_CLUSTER = {
 }
 
 LOGIN_URL = 'login_register'
+CSRF_FAILURE_VIEW = 'MITR_app.views.csrf_failure_view'
 
 from decouple import config as env_config
 
