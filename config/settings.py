@@ -229,7 +229,7 @@ _has_real_smtp_password = bool(
 EMAIL_BACKEND = config(
     'EMAIL_BACKEND',
     default=(
-        'django.core.mail.backends.smtp.EmailBackend'
+        'MITR_app.mail_backend.IPv4EmailBackend'
         if (_has_real_smtp_password or not DEBUG)
         else 'django.core.mail.backends.console.EmailBackend'
     ),
@@ -243,9 +243,9 @@ Q_CLUSTER = {
     'name': 'mitr',
     'orm': 'default',
     'workers': 2,
-    'poll': 5,
-    'timeout': 120,
-    'retry': 180,
+    'poll': 2,
+    'timeout': 30,
+    'retry': 45,
     'max_attempts': 5,
     'queue_limit': 50,
     'compress': True,

@@ -88,7 +88,7 @@ Thank you.
 
 
 def send_initial_email(task_id=None):
-    """Sent immediately via django-q2 queue when a new task is assigned."""
+    """Sent immediately via thread / django-q2 queue when a new task is assigned."""
     from .models import Task
 
     if task_id is None:
@@ -101,6 +101,41 @@ def send_initial_email(task_id=None):
     except Exception as e:
         logger.error(f"Error sending initial email for task {task_id}: {e}")
         raise
+
+
+def _run_initial_email_thread(task_id):
+    from django.db import close_old_connections
+
+    try:
+        close_old_connections()
+        send_initial_email(task_id)
+    except Exception:
+        # Logged in send_initial_email; queued job / scanner will retry cleanly.
+        pass
+    finally:
+        close_old_connections()
+
+
+def dispatch_initial_email_immediately(task_id):
+    """Send the assignment email immediately (0s queue delay) in a non-blocking
+    background thread while keeping django-q2 as a durable retry fallback.
+
+    `_send_assignment_email` claims `assignment_email_sent` atomically, so the
+    employee never receives duplicate assignment emails.
+    """
+    import sys
+    import threading
+    from django.db import transaction
+
+    async_task(send_initial_email, task_id)
+    if 'test' not in sys.argv:
+        transaction.on_commit(
+            lambda: threading.Thread(
+                target=_run_initial_email_thread,
+                args=(task_id,),
+                daemon=True,
+            ).start()
+        )
 
 
 def scan_and_send_reminders():
@@ -145,7 +180,7 @@ def scan_and_send_reminders():
             employee__isnull=False,
             employee__email__gt='',
             date_added__gte=now - timedelta(hours=24),
-            date_added__lte=now - timedelta(seconds=60),
+            date_added__lte=now - timedelta(seconds=20),
         ).select_related('employee')
     )
 

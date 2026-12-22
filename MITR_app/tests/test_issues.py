@@ -893,3 +893,41 @@ class TestProductionBugFixes(BaseTestCase):
             'csrfmiddlewaretoken': 'forged-bad-token',
         })
         self.assertEqual(r3.status_code, 403)
+
+    def test_ipv4_email_backend_skips_ipv6_and_falls_back_to_465(self):
+        import socket
+        from unittest.mock import patch, MagicMock
+        from MITR_app.mail_backend import _connect_ipv4, IPv4EmailBackend
+
+        # 1. _connect_ipv4 queries AF_INET only and fails over across multiple A records
+        calls = []
+        fake_addrs = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, '', ('142.250.1.108', 587)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, '', ('142.250.1.109', 587)),
+        ]
+        good_sock = MagicMock()
+        bad_sock = MagicMock()
+        bad_sock.connect.side_effect = OSError('first IPv4 timed out')
+
+        def fake_getaddrinfo(host, port, family, socktype):
+            self.assertEqual(family, socket.AF_INET, 'Must request AF_INET only!')
+            return fake_addrs
+
+        with patch('MITR_app.mail_backend.socket.getaddrinfo', side_effect=fake_getaddrinfo), \
+             patch('MITR_app.mail_backend.socket.socket', side_effect=[bad_sock, good_sock]):
+            s = _connect_ipv4('smtp.gmail.com', 587, timeout=10)
+            self.assertIs(s, good_sock)
+            bad_sock.close.assert_called_once()
+
+        # 2. IPv4EmailBackend falls back to port 465 SSL when port 587 cannot connect
+        backend = IPv4EmailBackend(
+            host='smtp.gmail.com', port=587, username='u@gmail.com',
+            password='abcdefghijklmnop', use_tls=True, use_ssl=False, fail_silently=False,
+        )
+        fake_ssl_conn = MagicMock()
+        with patch('django.core.mail.backends.smtp.EmailBackend.open', side_effect=OSError(101, 'Network is unreachable')), \
+             patch('MITR_app.mail_backend.IPv4SMTP_SSL', return_value=fake_ssl_conn) as ssl_cls:
+            opened = backend.open()
+            self.assertTrue(opened)
+            self.assertEqual(ssl_cls.call_args[0][1], 465)
+            fake_ssl_conn.login.assert_called_once_with('u@gmail.com', 'abcdefghijklmnop')

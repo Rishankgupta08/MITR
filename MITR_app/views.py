@@ -384,7 +384,7 @@ def update_coordinator(request, employee_id):
 
 @login_required
 def dashboard_view(request):
-    from .tasks import send_initial_email
+    from .tasks import dispatch_initial_email_immediately
 
     user = request.user
     company, available_companies = get_active_company(request)
@@ -443,7 +443,7 @@ def dashboard_view(request):
                 task.date_added = timezone.now()
                 task.task_id = generate_task_id()
                 task.save()
-                async_task(send_initial_email, task.id)
+                dispatch_initial_email_immediately(task.id)
                 sender_role = 'Admin' if is_admin else 'Coordinator'
                 sender_name = employee.name if employee else (user.username or user.email)
                 create_task_notifications(
