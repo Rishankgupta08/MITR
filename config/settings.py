@@ -222,6 +222,10 @@ EMAIL_HOST_PASSWORD = ''.join(config('EMAIL_HOST_PASSWORD', default='').split())
 DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default=EMAIL_HOST_USER)
 EMAIL_TIMEOUT = config('EMAIL_TIMEOUT', default=10, cast=int)
 
+# Optional HTTPS Email API (port 443) for hosts like Render Free Tier that block SMTP 587/465
+BREVO_API_KEY = config('BREVO_API_KEY', default='').strip()
+BREVO_SENDER_NAME = config('BREVO_SENDER_NAME', default='MITR Task Management').strip()
+
 _has_real_smtp_password = bool(
     EMAIL_HOST_PASSWORD
     and EMAIL_HOST_PASSWORD != 'change-me-to-gmail-app-password'
@@ -229,9 +233,13 @@ _has_real_smtp_password = bool(
 EMAIL_BACKEND = config(
     'EMAIL_BACKEND',
     default=(
-        'MITR_app.mail_backend.IPv4EmailBackend'
-        if (_has_real_smtp_password or not DEBUG)
-        else 'django.core.mail.backends.console.EmailBackend'
+        'MITR_app.mail_backend.BrevoHTTPSEmailBackend'
+        if BREVO_API_KEY
+        else (
+            'MITR_app.mail_backend.IPv4EmailBackend'
+            if (_has_real_smtp_password or not DEBUG)
+            else 'django.core.mail.backends.console.EmailBackend'
+        )
     ),
 )
 

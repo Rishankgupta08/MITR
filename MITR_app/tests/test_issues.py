@@ -931,3 +931,31 @@ class TestProductionBugFixes(BaseTestCase):
             self.assertTrue(opened)
             self.assertEqual(ssl_cls.call_args[0][1], 465)
             fake_ssl_conn.login.assert_called_once_with('u@gmail.com', 'abcdefghijklmnop')
+
+    def test_brevo_https_email_backend_sends_over_port_443(self):
+        from django.test import override_settings
+        from django.core.mail import send_mail
+        from unittest.mock import patch, MagicMock
+        from MITR_app.mail_backend import BREVO_API_URL
+
+        fake_resp = MagicMock(status_code=201, text='{"messageId":"<ok>"}')
+        with override_settings(
+            EMAIL_BACKEND='MITR_app.mail_backend.BrevoHTTPSEmailBackend',
+            BREVO_API_KEY='xkeysib-test-key',
+            DEFAULT_FROM_EMAIL='mitr.taskreminder@gmail.com',
+        ), patch('MITR_app.mail_backend.requests.Session.post', return_value=fake_resp) as post_mock:
+            sent = send_mail(
+                subject='NEW TASK ASSIGNED: Test',
+                message='Task body',
+                from_email='mitr.taskreminder@gmail.com',
+                recipient_list=['emp@test.com'],
+                fail_silently=False,
+            )
+            self.assertEqual(sent, 1)
+            post_mock.assert_called_once()
+            self.assertEqual(post_mock.call_args[0][0], BREVO_API_URL)
+            payload = post_mock.call_args[1]['json']
+            self.assertEqual(payload['sender']['email'], 'mitr.taskreminder@gmail.com')
+            self.assertEqual(payload['to'], [{'email': 'emp@test.com'}])
+            self.assertEqual(payload['subject'], 'NEW TASK ASSIGNED: Test')
+            self.assertEqual(payload['textContent'], 'Task body')
