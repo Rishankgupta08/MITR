@@ -79,6 +79,14 @@
                 <a class="cancel-link" href="{% url 'employee_list' %}">Cancel</a>
             </div>
         </form>
+        <hr style="margin: 22px 0 16px; border: none; border-top: 1px solid #e2e8e5;">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+            <span style="font-size: 13px; color: #52635a;">Employee forgot password? Issue a new temporary password:</span>
+            <form method="post" style="margin: 0;">
+                {% csrf_token %}{% idempotency_token %}
+                <button type="submit" name="reset_password" value="1" style="background-color: #37474f; font-size: 13px; padding: 8px 14px;">Reset Temporary Password</button>
+            </form>
+        </div>
     </div>
     <script src="{% static 'mitr-single-submit.js' %}"></script>
 </body>

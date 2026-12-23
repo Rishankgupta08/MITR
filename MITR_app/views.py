@@ -1,6 +1,9 @@
 # Create your views here.
 from django.shortcuts import render, redirect, get_object_or_404
-from django.contrib.auth import authenticate, login, logout, get_backends
+from django.contrib.auth import authenticate, login, logout, get_backends, update_session_auth_hash
+from django.contrib.auth.forms import PasswordChangeForm
+import secrets
+import string
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
 from django.urls import reverse
@@ -9,7 +12,7 @@ from .models import Task, Employee, Subscription, TaskComment, Notification, Sub
 from django.db import transaction, IntegrityError
 from urllib.parse import urlencode
 from .forms import TaskForm, RegistrationForm, LoginForm, EmployeeForm
-from .decorators import admin_required, coordinator_or_admin_required
+from .decorators import superadmin_required, admin_required, coordinator_or_admin_required
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from datetime import date, datetime, timedelta
@@ -38,8 +41,141 @@ User = get_user_model()
 
 
 def get_user_company(user):
-    """Company that scopes everything this user may see or change."""
+    """Company that scopes everything this user may see or change.
+    SuperAdmin belongs to NO company (`''`).
+    """
+    if getattr(user, 'is_superadmin', False):
+        return ''
     return getattr(user, 'company', '') or 'NTPL'
+
+
+def is_superadmin_user(user):
+    return bool(user and user.is_authenticated and getattr(user, 'is_superadmin', False))
+
+
+def generate_temp_password(length=12):
+    """Generate a clear, strong temporary password that satisfies all Django validators."""
+    rng = secrets.SystemRandom()
+    upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+    lower = 'abcdefghijkmnopqrstuvwxyz'
+    digits = '23456789'
+    symbols = '@#$!%*'
+    chars = (
+        [rng.choice(upper) for _ in range(2)]
+        + [rng.choice(lower) for _ in range(5)]
+        + [rng.choice(digits) for _ in range(3)]
+        + [rng.choice(symbols) for _ in range(2)]
+    )
+    while len(chars) < length:
+        chars.append(rng.choice(lower + digits))
+    rng.shuffle(chars)
+    return ''.join(chars)
+
+
+def _unique_username(base):
+    clean = (base or 'user').strip()[:120] or 'user'
+    candidate = clean
+    idx = 1
+    while User.objects.filter(username=candidate).exists():
+        idx += 1
+        candidate = f"{clean[:110]}_{idx}"
+    return candidate
+
+
+def provision_company_member(
+    *, name, email, company, role='employee', phone_number='', address='', login_url=''
+):
+    """Create a login account (+ Employee profile for employee/coordinator) with an
+    auto-generated temporary password and `must_change_password=True`.
+    """
+    from .tasks import dispatch_credentials_email_immediately
+
+    clean_email = (email or '').strip()
+    clean_company = (company or '').strip() or 'NTPL'
+    clean_name = (name or '').strip() or clean_email.split('@')[0]
+
+    if not clean_email:
+        raise ValueError('Email is required.')
+    if User.objects.filter(email__iexact=clean_email).exists():
+        raise ValueError(f'An account with email "{clean_email}" already exists.')
+
+    existing_emp = Employee.objects.filter(email__iexact=clean_email).first()
+    if existing_emp and existing_emp.company and existing_emp.company != clean_company:
+        raise ValueError(f'Email "{clean_email}" is already registered under another company.')
+    if existing_emp and existing_emp.user_id:
+        raise ValueError(f'An employee account with email "{clean_email}" already exists.')
+
+    temp_password = generate_temp_password()
+    is_comp_admin = (role == 'company_admin')
+    is_coord = (role == 'coordinator')
+    role_label = (
+        'Company Admin' if is_comp_admin else ('Coordinator' if is_coord else 'Employee')
+    )
+
+    with transaction.atomic():
+        user = User(
+            username=_unique_username(clean_name),
+            email=clean_email,
+            company=clean_company,
+            is_superadmin=False,
+            is_superuser=is_comp_admin,
+            is_staff=is_comp_admin,
+            must_change_password=True,
+        )
+        user.set_password(temp_password)
+        user.save()
+
+        emp_obj = None
+        if not is_comp_admin:
+            if existing_emp:
+                existing_emp.user = user
+                existing_emp.name = clean_name
+                existing_emp.email = clean_email
+                existing_emp.phone_number = phone_number or existing_emp.phone_number
+                existing_emp.address = address or existing_emp.address
+                existing_emp.company = clean_company
+                existing_emp.coordinator = is_coord
+                existing_emp.save()
+                emp_obj = existing_emp
+            else:
+                emp_obj = Employee.objects.create(
+                    user=user,
+                    name=clean_name,
+                    email=clean_email,
+                    phone_number=phone_number or '',
+                    address=address or '',
+                    company=clean_company,
+                    coordinator=is_coord,
+                )
+
+    dispatch_credentials_email_immediately(
+        email=clean_email,
+        name=clean_name,
+        temp_password=temp_password,
+        company=clean_company,
+        role_label=role_label,
+        login_url=login_url,
+    )
+    return user, emp_obj, temp_password, role_label
+
+
+def reset_member_temp_password(*, target_user, display_name, company, role_label, login_url=''):
+    """Generate a new temporary password for an existing user and require change on next login."""
+    from .tasks import dispatch_credentials_email_immediately
+
+    temp_password = generate_temp_password()
+    target_user.set_password(temp_password)
+    target_user.must_change_password = True
+    target_user.save(update_fields=['password', 'must_change_password'])
+    dispatch_credentials_email_immediately(
+        email=target_user.email,
+        name=display_name or target_user.username or target_user.email,
+        temp_password=temp_password,
+        company=company,
+        role_label=role_label,
+        login_url=login_url,
+    )
+    return temp_password
 
 
 def claim_submission(request):
@@ -80,14 +216,18 @@ def generate_task_id():
 
 
 def get_company_task_or_404(request, task_id):
-    """A task, but only if it belongs to the logged-in user's company."""
+    """A task scoped to the user's company (SuperAdmin may access any company)."""
+    if is_superadmin_user(request.user):
+        return get_object_or_404(Task, id=task_id)
     return get_object_or_404(
         Task, id=task_id, employee__company=get_user_company(request.user)
     )
 
 
 def get_company_employee_or_404(request, employee_id):
-    """An employee, but only if they belong to the logged-in user's company."""
+    """An employee scoped to the user's company (SuperAdmin may access any company)."""
+    if is_superadmin_user(request.user):
+        return get_object_or_404(Employee, id=employee_id)
     return get_object_or_404(
         Employee, id=employee_id, company=get_user_company(request.user)
     )
@@ -144,132 +284,31 @@ def login_register_view(request):
                 user = authenticate(request, email=email, password=password)
                 if user is not None:
                     login(request, user)
-                    # Check if the user is an employee
                     is_employee = Employee.objects.filter(email__iexact=user.email).exists()
                     request.session['is_employee'] = is_employee
+                    if getattr(user, 'must_change_password', False):
+                        return redirect('change_password')
+                    if is_superadmin_user(user):
+                        return redirect('superadmin_panel')
                     return redirect('dashboard')
 
             request.session['login_error'] = 'Invalid email or password.'
             return redirect('login_register')
 
-        elif 'register' in request.POST:  # Handle registration form submission
-            active_form = 'register'
-            login_form = LoginForm()
-            register_form = RegistrationForm(request.POST)
-
-            if register_form.is_valid():
-                if not claim_submission(request):
-                    return redirect('dashboard' if request.user.is_authenticated else 'login_register')
-                user = register_form.save(commit=False)
-                user.username = (
-                    request.POST.get('username')
-                    or register_form.cleaned_data['email']
-                )
-                user.company = (
-                    register_form.cleaned_data.get('company') or 'NTPL'
-                )
-                role = register_form.cleaned_data.get('role', 'employee')
-
-                # Never make registered users superuser
-                # Superuser is created ONLY via manage.py createsuperuser
-                user.is_superuser = False
-                user.is_staff = False
-                user.save()
-
-                # Create Employee record linked to this user
-                employee, created = Employee.objects.get_or_create(
-                    email=user.email,
-                    defaults={
-                        'user': user,
-                        'name': user.username,
-                        'company': user.company,
-                        'coordinator': (role == 'coordinator'),
-                        'phone_number': '',
-                    }
-                )
-                if not created:
-                    employee.user = user
-                    employee.coordinator = (role == 'coordinator')
-                    if not employee.company:
-                        employee.company = user.company
-                    employee.save()
-
-                login(
-                    request,
-                    user,
-                    backend='MITR_app.backends.EmailBackend',
-                )
-                request.session['is_employee'] = True
-                return redirect('dashboard')
-            else:
-                error_messages = {}
-                for field, errors in register_form.errors.items():
-                    # Convert internal field names to user-friendly labels
-                    field_labels = {
-                        'username': 'Username',
-                        'email': 'Email',
-                        'role': 'Role',
-                        'password1': 'Password',
-                        'password2': 'Confirm Password',
-                        'company': 'Company',
-                    }
-                    label = field_labels.get(field, field.replace('_', ' ').title())
-                    error_messages[label] = [str(e) for e in errors]
-
-                # Also clean up common Django password messages
-                if 'Confirm Password' in error_messages:
-                    cleaned = []
-                    for msg in error_messages['Confirm Password']:
-                        if 'too common' in msg:
-                            cleaned.append('Password is too common. Add letters and symbols.')
-                        elif 'entirely numeric' in msg:
-                            cleaned.append('Password cannot be only numbers.')
-                        elif 'too short' in msg:
-                            cleaned.append('Password must be at least 8 characters.')
-                        elif 'similar' in msg:
-                            cleaned.append('Password is too similar to your username or email.')
-                        else:
-                            cleaned.append(msg)
-                    error_messages['Confirm Password'] = cleaned
-                    error_messages['Confirm_Password'] = cleaned
-
-                if 'Password' in error_messages:
-                    cleaned = []
-                    for msg in error_messages['Password']:
-                        if 'too common' in msg:
-                            cleaned.append('Password is too common. Add letters and symbols.')
-                        elif 'entirely numeric' in msg:
-                            cleaned.append('Password cannot be only numbers.')
-                        elif 'too short' in msg:
-                            cleaned.append('Password must be at least 8 characters.')
-                        else:
-                            cleaned.append(msg)
-                    error_messages['Password'] = cleaned
-
-                request.session['register_errors'] = {
-                    'field_errors': error_messages,
-                    'general_error': 'Please fix the errors below.',
-                    'active_form': 'register',
-                }
-                return redirect('login_register')
+        elif 'register' in request.POST:
+            # Public self-registration is disabled: SuperAdmin provisions Company Admins
+            # and Company Admins provision Employees / Coordinators.
+            request.session['login_error'] = (
+                'Self-registration is disabled. Please contact your Company Administrator for login credentials.'
+            )
+            return redirect('login_register')
 
     # Retrieve session errors if any (GET request)
-    session_errors = request.session.pop('register_errors', None)
     login_session_error = request.session.pop('login_error', None)
-
-    if session_errors:
-        active_form = session_errors.get('active_form', 'register')
-    elif login_session_error:
-        active_form = 'login'
-    else:
-        active_form = ''
 
     context = {
         'login_form': LoginForm(),
-        'register_form': RegistrationForm(),
-        'active_form': active_form,
-        'field_errors': session_errors.get('field_errors', {}) if session_errors else {},
-        'general_error': session_errors.get('general_error', '') if session_errors else '',
+        'active_form': 'login',
         'login_error': login_session_error or '',
     }
     return render(request, 'login_register.html', context)
@@ -301,7 +340,7 @@ def create_task_notifications(task, actor_user, sender_name, sender_role, title,
             u = _resolve_user_for_employee(coord_emp)
             if u and u.id != actor_user.id:
                 recipients[u.id] = u
-        for admin_u in User.objects.filter(is_superuser=True):
+        for admin_u in User.objects.filter(is_superuser=True, is_superadmin=False):
             if get_user_company(admin_u) == (company or get_user_company(actor_user)) and admin_u.id != actor_user.id:
                 recipients[admin_u.id] = admin_u
 
@@ -323,11 +362,11 @@ def create_task_notifications(task, actor_user, sender_name, sender_role, title,
     ])
 
 
-def get_available_companies(default_company='NTPL'):
+def get_available_companies(default_company=''):
     companies = set()
-    if default_company:
+    if default_company and default_company != 'ALL':
         companies.add(default_company)
-    for c in User.objects.exclude(company='').values_list('company', flat=True).distinct():
+    for c in User.objects.filter(is_superadmin=False).exclude(company='').values_list('company', flat=True).distinct():
         if c:
             companies.add(c)
     for c in Employee.objects.exclude(company='').exclude(company='TO_BE_ASSIGNED').values_list('company', flat=True).distinct():
@@ -340,13 +379,23 @@ def get_available_companies(default_company='NTPL'):
 
 
 def get_active_company(request):
-    """Every role (including Admin) is locked to their own company.
-
-    The `?company=` switcher was removed on purpose: an Admin only ever sees and
-    manages the records of the company they belong to.
+    """Company Admin, Coordinator, and Employee are strictly locked to their own company.
+    Platform SuperAdmin (`is_superadmin=True`) has NO company and views `'ALL'` by default,
+    with the ability to filter by any specific company.
     """
-    user_company = get_user_company(request.user)
-    return user_company, [user_company]
+    if not is_superadmin_user(request.user):
+        user_company = get_user_company(request.user)
+        return user_company, [user_company]
+
+    companies = ['ALL'] + get_available_companies('')
+    req_company = (request.GET.get('company') or '').strip()
+    if req_company and req_company in companies:
+        request.session['superadmin_selected_company'] = req_company
+        return req_company, companies
+    saved = request.session.get('superadmin_selected_company')
+    if saved and saved in companies:
+        return saved, companies
+    return 'ALL', companies
 
 
 @admin_required
@@ -400,10 +449,9 @@ def dashboard_view(request):
     )
 
     if is_admin:
-        # Admin sees all tasks in their company
-        tasks = Task.objects.filter(
-            employee__company=company
-        ).select_related('employee').order_by('-date_added')
+        # SuperAdmin with 'ALL' sees platform-wide tasks; Company Admin sees only their company
+        tasks_qs = Task.objects.all() if (is_superadmin_user(user) and company == 'ALL') else Task.objects.filter(employee__company=company)
+        tasks = tasks_qs.select_related('employee').order_by('-date_added')
         is_coordinator = True
         is_employee = False
     elif employee and employee.coordinator:
@@ -428,13 +476,21 @@ def dashboard_view(request):
     # HANDLE TASK FORM & EMPLOYEE FORM
     form = TaskForm(user=request.user)
     if is_admin:
-        form.fields['employee'].queryset = Employee.objects.filter(company=company)
+        form.fields['employee'].queryset = (
+            Employee.objects.all() if (is_superadmin_user(user) and company == 'ALL')
+            else Employee.objects.filter(company=company)
+        )
     form_has_errors = False
     employee_form = EmployeeForm()
 
     if request.method == 'POST':
         if 'taskForm' in request.POST and (is_admin or is_coordinator):
             form = TaskForm(user=request.user, data=request.POST)
+            if is_admin:
+                form.fields['employee'].queryset = (
+                    Employee.objects.all() if (is_superadmin_user(user) and company == 'ALL')
+                    else Employee.objects.filter(company=company)
+                )
             if form.is_valid():
                 if not claim_submission(request):
                     # Double click / replayed request: the task was already created.
@@ -459,14 +515,42 @@ def dashboard_view(request):
             else:
                 form_has_errors = True
         elif 'addEmployeeForm' in request.POST and is_admin:
-            employee_form = EmployeeForm(request.POST)
-            if employee_form.is_valid():
-                if not claim_submission(request):
-                    return redirect(f'{reverse("dashboard")}?employee_added=true')
-                new_emp = employee_form.save(commit=False)
-                new_emp.company = company
-                new_emp.save()
+            if not claim_submission(request):
                 return redirect(f'{reverse("dashboard")}?employee_added=true')
+            emp_name = (request.POST.get('name') or '').strip()
+            emp_email = (request.POST.get('email') or '').strip()
+            emp_phone = (request.POST.get('phone_number') or '').strip()
+            emp_addr = (request.POST.get('address') or '').strip()
+            emp_role = request.POST.get('role') if request.POST.get('role') in ('employee', 'coordinator') else 'employee'
+            target_company = (
+                (request.POST.get('target_company') or '').strip()
+                if (is_superadmin_user(user) and company == 'ALL')
+                else company
+            )
+            if not target_company or target_company == 'ALL':
+                messages.error(request, 'Please select a company for the new employee.')
+                return redirect('dashboard')
+            try:
+                login_url = request.build_absolute_uri(reverse('login_register'))
+                _, new_emp, temp_pw, role_label = provision_company_member(
+                    name=emp_name,
+                    email=emp_email,
+                    company=target_company,
+                    role=emp_role,
+                    phone_number=emp_phone,
+                    address=emp_addr,
+                    login_url=login_url,
+                )
+                request.session['provisioned_credentials'] = {
+                    'name': new_emp.name,
+                    'email': new_emp.email,
+                    'password': temp_pw,
+                    'role': role_label,
+                    'company': target_company,
+                }
+                return redirect(f'{reverse("dashboard")}?employee_added=true')
+            except ValueError as err:
+                messages.error(request, str(err))
 
     # SEARCH
     search_query = request.GET.get('search', '')
@@ -492,37 +576,66 @@ def dashboard_view(request):
         'employee_form': employee_form,
         'selected_company': company,
         'available_companies': available_companies,
+        'provisioned_credentials': (
+            request.session.pop('provisioned_credentials', None)
+            if request.method == 'GET' else None
+        ),
     }
     return render(request, 'dashboard.html', context)
      
 @admin_required
 def add_employee_view(request):
-    # Check if the user is authenticated
-    if not request.user.is_authenticated:
-        return redirect('login_register')
-
-    # Retrieve the logged-in user's company
-    company = get_user_company(request.user)
+    company, available_companies = get_active_company(request)
+    real_companies = [c for c in available_companies if c != 'ALL']
+    error_message = ''
 
     if request.method == 'POST':
-        # Create a form instance and populate it with data from the request
-        form = EmployeeForm(request.POST)
-        if form.is_valid():
-            if not claim_submission(request):
-                return redirect(f'{reverse("dashboard")}?employee_added=true')
-            # Create a new employee object but don't save it yet
-            employee = form.save(commit=False)
-            # Associate the employee with the user's company
-            employee.company = company
-            # Save the employee to the database
-            employee.save()
-            # Redirect to a success page or another relevant page
-            return redirect(f'{reverse("dashboard")}?employee_added=true')  # Redirect with employee_added parameter
-    else:
-        # If it's a GET request, create an empty form
-        form = EmployeeForm()
+        if not claim_submission(request):
+            return redirect('employee_list')
+        emp_name = (request.POST.get('name') or '').strip()
+        emp_email = (request.POST.get('email') or '').strip()
+        emp_phone = (request.POST.get('phone_number') or '').strip()
+        emp_addr = (request.POST.get('address') or '').strip()
+        emp_role = request.POST.get('role') if request.POST.get('role') in ('employee', 'coordinator') else 'employee'
+        target_company = (
+            (request.POST.get('target_company') or '').strip()
+            if (is_superadmin_user(request.user) and company == 'ALL')
+            else company
+        )
+        if not emp_name or not emp_email or not emp_phone:
+            error_message = 'Name, Email, and Phone Number are required.'
+        elif not target_company or target_company == 'ALL':
+            error_message = 'Please select which company this employee belongs to.'
+        else:
+            try:
+                login_url = request.build_absolute_uri(reverse('login_register'))
+                _, employee, temp_pw, role_label = provision_company_member(
+                    name=emp_name,
+                    email=emp_email,
+                    company=target_company,
+                    role=emp_role,
+                    phone_number=emp_phone,
+                    address=emp_addr,
+                    login_url=login_url,
+                )
+                request.session['provisioned_credentials'] = {
+                    'name': employee.name,
+                    'email': employee.email,
+                    'password': temp_pw,
+                    'role': role_label,
+                    'company': target_company,
+                }
+                return redirect('employee_list')
+            except ValueError as err:
+                error_message = str(err)
 
-    return render(request, 'add_employee.html', {'form': form})
+    form = EmployeeForm()
+    return render(request, 'add_employee.html', {
+        'form': form,
+        'selected_company': company,
+        'real_companies': real_companies,
+        'error_message': error_message,
+    })
 
  
 @admin_required
@@ -533,6 +646,51 @@ def edit_employee_view(request, employee_id):
     linked_user = _resolve_user_for_employee(employee)
 
     if request.method == 'POST':
+        if 'reset_password' in request.POST:
+            if not claim_submission(request):
+                return redirect('employee_list')
+            login_url = request.build_absolute_uri(reverse('login_register'))
+            role_label = 'Coordinator' if employee.coordinator else 'Employee'
+            if linked_user is None:
+                temp_pw = generate_temp_password()
+                linked_user = User(
+                    username=_unique_username(employee.name),
+                    email=employee.email,
+                    company=employee.company,
+                    is_superadmin=False,
+                    is_superuser=False,
+                    must_change_password=True,
+                )
+                linked_user.set_password(temp_pw)
+                linked_user.save()
+                employee.user = linked_user
+                employee.save(update_fields=['user'])
+                from .tasks import dispatch_credentials_email_immediately
+                dispatch_credentials_email_immediately(
+                    email=employee.email,
+                    name=employee.name,
+                    temp_password=temp_pw,
+                    company=employee.company,
+                    role_label=role_label,
+                    login_url=login_url,
+                )
+            else:
+                temp_pw = reset_member_temp_password(
+                    target_user=linked_user,
+                    display_name=employee.name,
+                    company=employee.company,
+                    role_label=role_label,
+                    login_url=login_url,
+                )
+            request.session['provisioned_credentials'] = {
+                'name': employee.name,
+                'email': employee.email,
+                'password': temp_pw,
+                'role': f'{role_label} (Password Reset)',
+                'company': employee.company,
+            }
+            return redirect('employee_list')
+
         form = EmployeeForm(request.POST, instance=employee)
         if form.is_valid():
             new_email = form.cleaned_data['email']
@@ -572,8 +730,10 @@ def task_view(request, task_id):
     is_employee = bool(not is_admin and not is_coordinator)
 
     # Strict tenant & role isolation on task details/actions.
-    # Admin and Coordinator are both limited to their OWN company.
-    if is_coordinator:
+    # Company Admin and Coordinator are limited to their OWN company; SuperAdmin can oversee all.
+    if is_superadmin_user(user):
+        pass
+    elif is_coordinator:
         if not task.employee or task.employee.company != get_user_company(user):
             messages.error(request, 'Access denied. You cannot access another company\'s task.')
             return redirect('dashboard')
@@ -761,7 +921,10 @@ def employee_list_view(request):
         except Employee.DoesNotExist:
             employee = None
     
-    employees = Employee.objects.filter(company=company)
+    employees = (
+        Employee.objects.all() if (is_superadmin_user(request.user) and company == 'ALL')
+        else Employee.objects.filter(company=company)
+    )
     search_query = request.GET.get('search', '').strip()
     if search_query:
         employees = employees.filter(
@@ -775,6 +938,10 @@ def employee_list_view(request):
         'search_query': search_query,
         'selected_company': company,
         'available_companies': available_companies,
+        'provisioned_credentials': (
+            request.session.pop('provisioned_credentials', None)
+            if request.method == 'GET' else None
+        ),
     })
 
  
@@ -782,9 +949,16 @@ def employee_list_view(request):
 def confirm_remove_employee(request, id):
     employee = get_company_employee_or_404(request, id)
     if request.method == 'POST':
+        linked_user = _resolve_user_for_employee(employee)
         employee.delete()
+        if (
+            linked_user
+            and linked_user.pk != request.user.pk
+            and not getattr(linked_user, 'is_superadmin', False)
+        ):
+            linked_user.delete()
         messages.success(request, 'Employee removed successfully.')
-        return redirect('employee_list')  # Redirect to the dashboard after deletion
+        return redirect('employee_list')
 
     return render(request, 'confirm_remove_employee.html', {'employee': employee})
 
@@ -850,9 +1024,10 @@ def get_filtered_tasks(company, start_date=None,
     from django.db.models import Q
     from datetime import date
 
-    # Base query — always scoped to company
-    queryset = Task.objects.filter(
-        employee__company=company
+    # Base query — scoped to company (unless SuperAdmin requests 'ALL' companies)
+    queryset = (
+        Task.objects.all() if company == 'ALL'
+        else Task.objects.filter(employee__company=company)
     )
 
     # Date range filter
@@ -1072,8 +1247,9 @@ def subscriptions(request):
 
     from django.db.models import Q
     company, available_companies = get_active_company(request)
-    subscriptions_list = Subscription.objects.filter(
-        company=company
+    subscriptions_list = (
+        Subscription.objects.all() if (is_superadmin_user(request.user) and company == 'ALL')
+        else Subscription.objects.filter(company=company)
     ).order_by('-start_date')
 
     search_query = request.GET.get('search', '').strip()
@@ -1151,6 +1327,9 @@ def add_subscription(request):
             if timezone.is_naive(end_date):
                 end_date = timezone.make_aware(end_date)
             
+            target_sub_company = get_active_company(request)[0]
+            if target_sub_company == 'ALL':
+                target_sub_company = (request.POST.get('company') or '').strip() or 'NTPL'
             subscription = Subscription.objects.create(
                 subscription_type=request.POST['subscription_type'],
                 description=request.POST['description'],
@@ -1159,7 +1338,7 @@ def add_subscription(request):
                 customer_email=request.POST['customer_email'],
                 customer_phone=request.POST['customer_phone'],
                 end_date=end_date,
-                company=get_active_company(request)[0],
+                company=target_sub_company,
             )
             async_task(send_subscription_confirmation_email, subscription.id)
             return redirect('subscriptions')
@@ -1240,4 +1419,121 @@ def mark_all_notifications_read(request):
         Notification.objects.filter(recipient=request.user, is_read=False).update(is_read=True)
         return JsonResponse({'success': True, 'unread_count': 0})
     return JsonResponse({'success': False}, status=405)
+
+
+@never_cache
+@login_required
+def change_password_view(request):
+    """First-login forced password change (and voluntary password update anytime)."""
+    forced = bool(getattr(request.user, 'must_change_password', False))
+    if request.method == 'POST':
+        form = PasswordChangeForm(user=request.user, data=request.POST)
+        if form.is_valid():
+            if not claim_submission(request):
+                return redirect('dashboard')
+            user = form.save()
+            if getattr(user, 'must_change_password', False):
+                user.must_change_password = False
+                user.save(update_fields=['must_change_password'])
+            update_session_auth_hash(request, user)
+            messages.success(request, 'Password updated successfully.')
+            if is_superadmin_user(user):
+                return redirect('superadmin_panel')
+            return redirect('dashboard')
+    else:
+        form = PasswordChangeForm(user=request.user)
+
+    return render(request, 'change_password.html', {
+        'form': form,
+        'forced': forced,
+    })
+
+
+@superadmin_required
+def superadmin_panel_view(request):
+    """Platform Boss view: create/manage companies and Company Admins."""
+    error_message = ''
+    login_url = request.build_absolute_uri(reverse('login_register'))
+
+    if request.method == 'POST':
+        if 'create_company_admin' in request.POST:
+            if not claim_submission(request):
+                return redirect('superadmin_panel')
+            comp_name = (request.POST.get('company_name') or '').strip()
+            admin_name = (request.POST.get('admin_name') or '').strip()
+            admin_email = (request.POST.get('admin_email') or '').strip()
+            if not comp_name or not admin_name or not admin_email:
+                error_message = 'Company Name, Admin Name, and Admin Email are all required.'
+            else:
+                try:
+                    admin_user, _, temp_pw, role_label = provision_company_member(
+                        name=admin_name,
+                        email=admin_email,
+                        company=comp_name,
+                        role='company_admin',
+                        login_url=login_url,
+                    )
+                    request.session['provisioned_credentials'] = {
+                        'name': admin_name,
+                        'email': admin_user.email,
+                        'password': temp_pw,
+                        'role': role_label,
+                        'company': comp_name,
+                    }
+                    return redirect('superadmin_panel')
+                except ValueError as err:
+                    error_message = str(err)
+
+        elif 'reset_admin_password' in request.POST:
+            if not claim_submission(request):
+                return redirect('superadmin_panel')
+            admin_id = request.POST.get('admin_user_id')
+            target_admin = get_object_or_404(
+                User, pk=admin_id, is_superuser=True, is_superadmin=False
+            )
+            temp_pw = reset_member_temp_password(
+                target_user=target_admin,
+                display_name=target_admin.username,
+                company=target_admin.company or 'NTPL',
+                role_label='Company Admin',
+                login_url=login_url,
+            )
+            request.session['provisioned_credentials'] = {
+                'name': target_admin.username,
+                'email': target_admin.email,
+                'password': temp_pw,
+                'role': 'Company Admin (Password Reset)',
+                'company': target_admin.company or 'NTPL',
+            }
+            return redirect('superadmin_panel')
+
+    companies = get_available_companies('')
+    company_cards = []
+    for comp in companies:
+        admins = list(
+            User.objects.filter(company=comp, is_superuser=True, is_superadmin=False)
+            .order_by('id')
+        )
+        emps = Employee.objects.filter(company=comp)
+        company_cards.append({
+            'name': comp,
+            'admins': admins,
+            'coordinator_count': emps.filter(coordinator=True).count(),
+            'employee_count': emps.count(),
+            'task_count': Task.objects.filter(employee__company=comp).count(),
+            'subscription_count': Subscription.objects.filter(company=comp).count(),
+        })
+
+    return render(request, 'superadmin_panel.html', {
+        'company_cards': company_cards,
+        'available_companies': companies,
+        'selected_company': get_active_company(request)[0],
+        'is_admin': True,
+        'is_superuser': True,
+        'error_message': error_message,
+        'provisioned_credentials': (
+            request.session.pop('provisioned_credentials', None)
+            if request.method == 'GET' else None
+        ),
+    })
 

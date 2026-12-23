@@ -1,0 +1,192 @@
+{% extends 'base.html' %}
+{% load idempotency %}
+
+{% block title %}SuperAdmin — Companies & Admins{% endblock %}
+
+{% block extra_css %}
+<style>
+  .sa-wrap {
+    margin-left: 220px;
+    margin-right: 20px;
+    padding: 20px;
+    transition: margin-left 0.3s ease;
+  }
+  .sidebar.collapsed ~ .sa-wrap { margin-left: 100px; }
+  .sa-header {
+    background: rgba(235, 240, 236, 0.92);
+    border-radius: 16px;
+    padding: 18px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 20px;
+  }
+  .sa-header h1 { margin: 0; font-size: 28px; font-weight: 700; color: #16221c; }
+  .sa-card {
+    background: rgba(240, 244, 241, 0.94);
+    border-radius: 14px;
+    padding: 22px 24px;
+    margin-bottom: 22px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+  }
+  .sa-form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 14px;
+    align-items: end;
+  }
+  .sa-form-grid label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 5px; color: #2b3b33; }
+  .sa-form-grid input {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #c5d2cb;
+    border-radius: 8px;
+    background: #fff;
+    font-size: 14px;
+  }
+  .sa-btn {
+    padding: 10px 18px;
+    border: none;
+    border-radius: 8px;
+    background: #4f6f60;
+    color: #fff;
+    font-weight: 600;
+    font-size: 14px;
+    cursor: pointer;
+    white-space: nowrap;
+    height: 41px;
+  }
+  .sa-btn:hover { background: #3e594c; }
+  .sa-companies-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    gap: 18px;
+  }
+  .sa-comp-box {
+    background: rgba(245, 248, 246, 0.95);
+    border-radius: 14px;
+    padding: 20px;
+    border: 1px solid rgba(100, 133, 117, 0.25);
+  }
+  .sa-stats { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 14px; }
+  .sa-pill {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 20px;
+    background: #e3ece6;
+    color: #274033;
+  }
+  .sa-admin-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    background: #fff;
+    border-radius: 8px;
+    border: 1px solid #dce5df;
+    margin-bottom: 6px;
+    font-size: 13px;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="sa-wrap main-content">
+  <div class="sa-header">
+    <div>
+      <h1>SuperAdmin Control Center</h1>
+      <span style="font-size: 13px; color: #51645a; font-weight: 500;">Create companies, issue Company Admin credentials, and oversee all tenants</span>
+    </div>
+    <div style="display: flex; align-items: center; gap: 12px;">
+      {% include 'partials/notification_bell.html' %}
+      <span style="font-weight: 600; color: #25362e;">{{ request.user.email }} (SuperAdmin)</span>
+      <form method="POST" action="{% url 'logout' %}" style="margin: 0;">
+        {% csrf_token %}
+        <button type="submit" class="sa-btn" style="height: 36px; padding: 0 14px;"><i class="fas fa-sign-out-alt"></i></button>
+      </form>
+    </div>
+  </div>
+
+  <div class="sa-card">
+    <h2 style="margin: 0 0 6px; font-size: 18px; font-weight: 700; color: #16221c;">Onboard Company / Create Company Admin</h2>
+    <p style="margin: 0 0 16px; font-size: 13px; color: #4e6157;">
+      Enter a new or existing company name and the Company Admin's email. An auto-generated temporary password will pop up on screen and be emailed to them (they must change it on first login).
+    </p>
+    {% if error_message %}
+    <div style="margin-bottom: 14px; padding: 10px 14px; border-radius: 8px; background: #fdecea; color: #b71c1c; font-size: 13.5px; font-weight: 600;">
+      ⚠ {{ error_message }}
+    </div>
+    {% endif %}
+    <form method="POST" action="{% url 'superadmin_panel' %}">
+      {% csrf_token %}{% idempotency_token %}
+      <div class="sa-form-grid">
+        <div>
+          <label for="company_name">Company Name</label>
+          <input type="text" id="company_name" name="company_name" placeholder="e.g. Acme Technologies" required>
+        </div>
+        <div>
+          <label for="admin_name">Company Admin Name</label>
+          <input type="text" id="admin_name" name="admin_name" placeholder="e.g. Rahul Sharma" required>
+        </div>
+        <div>
+          <label for="admin_email">Company Admin Email</label>
+          <input type="email" id="admin_email" name="admin_email" placeholder="admin@company.com" required>
+        </div>
+        <div>
+          <button type="submit" name="create_company_admin" value="1" class="sa-btn" style="width: 100%;">
+            <i class="fas fa-plus-circle"></i> Create Company Admin
+          </button>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <div class="sa-companies-grid">
+    {% for card in company_cards %}
+    <div class="sa-comp-box">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+        <h3 style="margin: 0; font-size: 19px; font-weight: 700; color: #16221c;">{{ card.name }}</h3>
+        <a href="{% url 'dashboard' %}?company={{ card.name|urlencode }}" style="font-size: 12.5px; font-weight: 600; color: #fff; background: #648575; padding: 6px 12px; border-radius: 7px; text-decoration: none;">
+          Open Dashboard →
+        </a>
+      </div>
+
+      <div class="sa-stats">
+        <span class="sa-pill">{{ card.employee_count }} Employees</span>
+        <span class="sa-pill">{{ card.coordinator_count }} Coordinators</span>
+        <span class="sa-pill">{{ card.task_count }} Tasks</span>
+        <span class="sa-pill">{{ card.subscription_count }} Subscriptions</span>
+      </div>
+
+      <div style="font-size: 12px; font-weight: 700; color: #4d6156; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 6px;">
+        Company Admins ({{ card.admins|length }})
+      </div>
+      {% for adm in card.admins %}
+      <div class="sa-admin-row">
+        <div style="overflow: hidden; text-overflow: ellipsis;">
+          <strong>{{ adm.email }}</strong>
+          {% if adm.must_change_password %}
+          <span style="font-size: 11px; color: #9a5b00; background: #fff4e5; padding: 2px 6px; border-radius: 4px; margin-left: 4px;">Temp PW</span>
+          {% endif %}
+        </div>
+        <form method="POST" action="{% url 'superadmin_panel' %}" style="margin: 0;">
+          {% csrf_token %}{% idempotency_token %}
+          <input type="hidden" name="admin_user_id" value="{{ adm.id }}">
+          <button type="submit" name="reset_admin_password" value="1" style="padding: 4px 9px; font-size: 11.5px; font-weight: 600; border-radius: 6px; border: 1px solid #b5c7bd; background: #f6f9f7; color: #2b3f35; cursor: pointer;" title="Generate a new temporary password">
+            Reset PW
+          </button>
+        </form>
+      </div>
+      {% empty %}
+      <p style="margin: 0; font-size: 12.5px; color: #6e7f76;">No dedicated Company Admin assigned yet.</p>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+{% include 'partials/credentials_modal.html' %}
+{% include 'partials/notification_toast.html' %}
+{% endblock %}

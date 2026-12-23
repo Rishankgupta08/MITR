@@ -247,7 +247,7 @@
         <label for="sub-company-select" style="font-weight: 600; color: #eef2ee;">Company:</label>
         <select id="sub-company-select" name="company" onchange="this.form.submit()" style="padding: 9px 14px; border: 1px solid #ccc; border-radius: 20px; background: #fff; font-weight: 500; cursor: pointer;">
           {% for comp in available_companies %}
-          <option value="{{ comp }}" {% if comp == selected_company %}selected{% endif %}>{{ comp }}</option>
+          <option value="{{ comp }}" {% if comp == selected_company %}selected{% endif %}>{% if comp == 'ALL' %}All Companies{% else %}{{ comp }}{% endif %}</option>
           {% endfor %}
         </select>
       </form>

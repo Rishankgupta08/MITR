@@ -3,6 +3,18 @@ from django.shortcuts import redirect
 from django.contrib import messages
 
 
+def superadmin_required(view_func):
+    @wraps(view_func)
+    def wrapper(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect('login_register')
+        if not getattr(request.user, 'is_superadmin', False):
+            messages.error(request, 'Access denied. SuperAdmin only.')
+            return redirect('dashboard')
+        return view_func(request, *args, **kwargs)
+    return wrapper
+
+
 def admin_required(view_func):
     @wraps(view_func)
     def wrapper(request, *args, **kwargs):

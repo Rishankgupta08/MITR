@@ -2,7 +2,8 @@ venv/
 __pycache__/
 *.py[cod]
 .env
-
+.agents/
+skills-lock.json
 full_backup_new.json
 *backup*.json
 *.sqlite3

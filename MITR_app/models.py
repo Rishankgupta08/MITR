@@ -14,9 +14,20 @@ settings.AUTH_USER_MODEL
 
 
 class CustomUser(AbstractUser):
-    company = models.CharField(max_length=100)
+    company = models.CharField(max_length=100, blank=True, default='')
     email = models.EmailField(unique=True)
+    # `is_superuser=True` (with `is_superadmin=False`) represents a Company Admin
+    # scoped strictly to `self.company`. `is_superadmin=True` is the Platform
+    # Boss who belongs to NO company (`company=''`) and oversees all tenants.
     is_superuser = models.BooleanField(default=False)
+    is_superadmin = models.BooleanField(default=False)
+    must_change_password = models.BooleanField(default=False)
+
+    def save(self, *args, **kwargs):
+        if self.is_superadmin:
+            self.is_superuser = True
+            self.company = ''
+        super().save(*args, **kwargs)
 
 
     def __str__(self):

@@ -263,7 +263,7 @@
                             <label for="report_company" style="white-space: nowrap; font-weight: 600; font-size: 13px;">Company:</label>
                             <select id="report_company" name="company" onchange="this.form.submit()" style="height: 38px; padding: 0 10px; font-size: 13px;">
                                 {% for comp in available_companies %}
-                                <option value="{{ comp }}" {% if comp == selected_company %}selected{% endif %}>{{ comp }}</option>
+                                <option value="{{ comp }}" {% if comp == selected_company %}selected{% endif %}>{% if comp == 'ALL' %}All Companies{% else %}{{ comp }}{% endif %}</option>
                                 {% endfor %}
                             </select>
                             {% else %}

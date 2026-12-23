@@ -723,7 +723,7 @@
         <label for="admin-company-select" style="font-weight: 600; color: #333;">Company:</label>
         <select id="admin-company-select" name="company" onchange="this.form.submit()" style="padding: 9px 14px; border: 1px solid #ccc; border-radius: 20px; background: #fff; font-weight: 500; cursor: pointer;">
           {% for comp in available_companies %}
-          <option value="{{ comp }}" {% if comp == selected_company %}selected{% endif %}>{{ comp }}</option>
+          <option value="{{ comp }}" {% if comp == selected_company %}selected{% endif %}>{% if comp == 'ALL' %}All Companies{% else %}{{ comp }}{% endif %}</option>
           {% endfor %}
         </select>
       </form>
@@ -960,9 +960,16 @@
     <div class="popup-content">
         <button type="button" class="close-btn" onclick="closeAddEmployeePopup()" aria-label="Close modal"><i class="fas fa-arrow-left" aria-hidden="true"></i></button>
         <h2 id="addEmployeeTitle" style="font-size: 25px;">Add New Employee</h2>
+        <p style="font-size: 13px; color: #55665d; margin: -6px 0 14px;">An auto-generated temporary password will appear on screen and be emailed to the employee.</p>
         <form method="post" id="addEmployeeForm" name="addEmployeeForm">
           {% csrf_token %}{% idempotency_token %}
           <div class="form-group">
+              {% if user.is_superadmin and selected_company == 'ALL' %}
+              <label for="target_company">Company:</label>
+              <select id="target_company" name="target_company" required style="width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 5px; margin-bottom: 12px;">
+                {% for comp in available_companies %}{% if comp != 'ALL' %}<option value="{{ comp }}">{{ comp }}</option>{% endif %}{% endfor %}
+              </select>
+              {% endif %}
               <label for="name">Name:</label>
               <input type="text" id="name" name="name" required>
           
@@ -971,8 +978,17 @@
       
               <label for="phone_number">Phone Number:</label>
               <input type="text" id="phone_number" name="phone_number" required>
+
+              <label for="emp_role">Role:</label>
+              <select id="emp_role" name="role" style="width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 5px; margin-bottom: 12px;">
+                <option value="employee">Employee</option>
+                <option value="coordinator">Coordinator</option>
+              </select>
+
+              <label for="emp_address">Address (optional):</label>
+              <input type="text" id="emp_address" name="address">
           </div>
-          <button type="submit" class="save-btn" name="addEmployeeForm">Add Employee</button>
+          <button type="submit" class="save-btn" name="addEmployeeForm">Create &amp; Generate Credentials</button>
         </form>
         <div id="employeeError" class="error"></div>
     </div>
@@ -1048,14 +1064,13 @@
         addEmployeeForm.addEventListener('submit', function (e) {
             const employeeName = document.getElementById('name').value.trim();
             const employeeEmail = document.getElementById('email').value.trim();
-            const employeeRole = document.getElementById('phone_number').value.trim();
+            const employeePhone = document.getElementById('phone_number').value.trim();
 
-            if (!employeeName || !employeeEmail || !employeeRole) {
-                document.getElementById('employeeError').innerText = ' ';
+            if (!employeeName || !employeeEmail || !employeePhone) {
+                e.preventDefault();
+                document.getElementById('employeeError').innerText = 'Name, Email, and Phone Number are required.';
                 return;
             }
-
-            closeAddEmployeePopup();
         });
     }
 
@@ -1168,4 +1183,5 @@
         }
     });
 </script>
+{% include 'partials/credentials_modal.html' %}
 {% endblock %}

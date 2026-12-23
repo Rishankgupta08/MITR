@@ -1,65 +1,77 @@
-{% load idempotency %}
-{% load static %}
-<!DOCTYPE html>
+{% load idempotency %}{% load static %}<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Add Employee</title>
+    <title>Add Employee — MITR</title>
     <style>
         body {
-            font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif ;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             background-color: #f4f4f4;
         }
-
         .container {
-            max-width: 500px;
+            max-width: 520px;
             margin: 0 auto;
-            padding: 20px;
+            padding: 24px;
             background-color: #fff;
-            border-radius: 5px;
-            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+            border-radius: 10px;
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
         }
-
-        .form-group {
-            margin-bottom: 20px;
-        }
-
-        label {
-            display: block;
-            font-weight: bold;
-            margin-bottom: 5px;
-        }
-
-        input[type="text"],
-        input[type="email"] {
+        .form-group { margin-bottom: 16px; }
+        label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 14px; }
+        input[type="text"], input[type="email"], select {
             width: 100%;
-            padding: 10px;
+            padding: 10px 12px;
             border: 1px solid #ccc;
-            border-radius: 5px;
+            border-radius: 6px;
             box-sizing: border-box;
+            font-size: 14px;
         }
-
+        .actions { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
         button {
-            background-color: #007bff;
+            background-color: #4f6f60;
             color: #fff;
             border: none;
             padding: 10px 20px;
-            border-radius: 5px;
+            border-radius: 6px;
             cursor: pointer;
+            font-weight: 600;
+            font-size: 14px;
         }
-
-        button:hover {
-            background-color: #0056b3;
+        button:hover { background-color: #3d584b; }
+        .cancel-link {
+            padding: 10px 16px;
+            border-radius: 6px;
+            background: #e2e6e4;
+            color: #2b3831;
+            text-decoration: none;
+            font-size: 14px;
+            font-weight: 600;
         }
     </style>
     <link rel="stylesheet" href="{% static 'mitr-theme.css' %}">
 </head>
 <body class="mitr-centered-page">
     <div class="container">
-        <h2>Add Employee</h2>
+        <h2 style="margin-top: 0;">Add Employee{% if selected_company and selected_company != 'ALL' %} ({{ selected_company }}){% endif %}</h2>
+        <p style="font-size: 13px; color: #52635a; margin-top: -6px; margin-bottom: 18px;">
+            An auto-generated temporary password will pop up on screen and be emailed to the employee. They will be asked to change it on first login.
+        </p>
+        {% if error_message %}
+        <div style="margin-bottom: 14px; padding: 10px 12px; border-radius: 6px; background: #fdecea; color: #b71c1c; font-size: 13px; font-weight: 600;">
+            ⚠ {{ error_message }}
+        </div>
+        {% endif %}
         <form method="post">
             {% csrf_token %}{% idempotency_token %}
+            {% if user.is_superadmin and selected_company == 'ALL' %}
+            <div class="form-group">
+                <label for="target_company">Company:</label>
+                <select id="target_company" name="target_company" required>
+                    {% for comp in real_companies %}<option value="{{ comp }}">{{ comp }}</option>{% endfor %}
+                </select>
+            </div>
+            {% endif %}
             <div class="form-group">
                 <label for="name">Name:</label>
                 <input type="text" id="name" name="name" required>
@@ -73,12 +85,22 @@
                 <input type="text" id="phone_number" name="phone_number" required>
             </div>
             <div class="form-group">
+                <label for="role">Role:</label>
+                <select id="role" name="role">
+                    <option value="employee">Employee</option>
+                    <option value="coordinator">Coordinator</option>
+                </select>
+            </div>
+            <div class="form-group">
                 <label for="address">Address (optional):</label>
                 <input type="text" id="address" name="address">
             </div>
-            <button type="submit">Add Employee</button>
+            <div class="actions">
+                <button type="submit">Create &amp; Generate Credentials</button>
+                <a href="{% url 'employee_list' %}" class="cancel-link">Cancel</a>
+            </div>
         </form>
     </div>
-<script src="{% static 'mitr-single-submit.js' %}"></script>
+    <script src="{% static 'mitr-single-submit.js' %}"></script>
 </body>
 </html>

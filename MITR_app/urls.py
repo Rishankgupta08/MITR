@@ -5,6 +5,8 @@ from django.conf import settings
 urlpatterns = [
     path('', views.login_register_view, name='login_register'),
     path('login_register/', views.login_register_view, name='login_register'),
+    path('change-password/', views.change_password_view, name='change_password'),
+    path('superadmin/', views.superadmin_panel_view, name='superadmin_panel'),
     path('logout/', views.logout_view, name='logout'),
     path('dashboard/', views.dashboard_view, name='dashboard'),
     path('add_employee/',views.add_employee_view, name='add_employee'),

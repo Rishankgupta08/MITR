@@ -418,14 +418,13 @@ class TestClientAddressAndTaskComments(BaseTestCase):
 class TestPasswordToggleAndMailScheduler(BaseTestCase):
 
     def test_login_and_register_have_password_visibility_toggle(self):
-        """Login and Register forms render show/hide password toggle buttons"""
+        """Login form renders show/hide password toggle and self-registration is removed"""
         r = self.client.get(reverse('login_register'))
         self.assertEqual(r.status_code, 200)
         html = r.content.decode()
         self.assertIn("toggle('login-password'", html)
-        self.assertIn("toggle('password1'", html)
-        self.assertIn("toggle('password2'", html)
         self.assertIn('aria-label="Show password"', html)
+        self.assertNotIn('name="register"', html)
 
     def test_scanner_sends_due_reminder_and_rolls_back_on_smtp_error(self):
         """scan_and_send_reminders advances next_reminder_date on success and rolls back on failure"""
@@ -959,3 +958,170 @@ class TestProductionBugFixes(BaseTestCase):
             self.assertEqual(payload['to'], [{'email': 'emp@test.com'}])
             self.assertEqual(payload['subject'], 'NEW TASK ASSIGNED: Test')
             self.assertEqual(payload['textContent'], 'Task body')
+
+
+class TestFourTierSuperAdminAndCredentials(BaseTestCase):
+
+    def setUp(self):
+        super().setUp()
+        self.superadmin = User.objects.create_superuser(
+            username='boss_sa',
+            email='boss@platform.com',
+            password='SuperBoss@1234#',
+            company='NTPL',
+        )
+        self.superadmin.is_superadmin = True
+        self.superadmin.save()
+
+    def test_public_self_registration_is_completely_disabled(self):
+        before_users = User.objects.count()
+        before_emps = Employee.objects.count()
+        r = self.client.post(reverse('login_register'), {
+            'register': '1',
+            'email': 'attacker@evil.com',
+            'role': 'coordinator',
+            'company': 'CompanyA',
+            'password1': 'StrongPass@123',
+            'password2': 'StrongPass@123',
+        }, follow=True)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(User.objects.count(), before_users)
+        self.assertEqual(Employee.objects.count(), before_emps)
+        self.assertIn('Self-registration is disabled', r.content.decode())
+
+    def test_company_admin_blocked_from_superadmin_while_superadmin_onboards_company(self):
+        from django.core import mail
+        import re
+
+        # Company Admin cannot access /superadmin/
+        self.client.login(username='admin@test.com', password='Admin@1234#')
+        r_blocked = self.client.get(reverse('superadmin_panel'))
+        self.assertEqual(r_blocked.status_code, 302)
+
+        # SuperAdmin has NO company (even if one was passed before setting is_superadmin=True)
+        self.assertEqual(self.superadmin.company, '')
+
+        # SuperAdmin login goes directly to /superadmin/, defaults to ALL companies, and can filter
+        self.client.logout()
+        sa_login = self.client.post(reverse('login_register'), {
+            'login': '1',
+            'email': 'boss@platform.com',
+            'password': 'SuperBoss@1234#',
+        })
+        self.assertEqual(sa_login.status_code, 302)
+        self.assertEqual(sa_login.url, reverse('superadmin_panel'))
+
+        r_ok = self.client.get(reverse('superadmin_panel'))
+        self.assertEqual(r_ok.status_code, 200)
+
+        # Default dashboard view for company-less SuperAdmin shows ALL companies
+        dash_all = self.client.get(reverse('dashboard')).content.decode()
+        self.assertIn('Task Alpha', dash_all)
+        self.assertIn('Task Beta', dash_all)
+
+        # SuperAdmin can also filter dashboard to a single company
+        dash_b = self.client.get(reverse('dashboard') + '?company=CompanyB').content.decode()
+        self.assertNotIn('Task Alpha', dash_b)
+        self.assertIn('Task Beta', dash_b)
+
+        # SuperAdmin creates CompanyC + Company Admin -> shows popup + sends email
+        mail.outbox.clear()
+        create_resp = self.client.post(reverse('superadmin_panel'), {
+            'create_company_admin': '1',
+            'company_name': 'CompanyC',
+            'admin_name': 'Charlie Admin',
+            'admin_email': 'charlie@companyc.com',
+        }, follow=True)
+        self.assertEqual(create_resp.status_code, 200)
+        page_html = create_resp.content.decode()
+        self.assertIn('id="mitrCredentialsModal"', page_html)
+        self.assertIn('charlie@companyc.com', page_html)
+
+        m = re.search(r'id="mitrCredPassword"[^>]*>([^<]+)</code>', page_html)
+        self.assertIsNotNone(m, 'Auto-generated password must be displayed in popup!')
+        temp_pw = m.group(1).strip()
+
+        c_admin = User.objects.get(email='charlie@companyc.com')
+        self.assertEqual(c_admin.company, 'CompanyC')
+        self.assertTrue(c_admin.is_superuser)
+        self.assertFalse(c_admin.is_superadmin)
+        self.assertTrue(c_admin.must_change_password)
+        self.assertTrue(c_admin.check_password(temp_pw))
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn(temp_pw, mail.outbox[0].body)
+
+    def test_company_admin_creates_employee_shows_popup_and_forces_first_login_password_change(self):
+        from django.core import mail
+        import re
+
+        self.client.login(username='admin@test.com', password='Admin@1234#')
+        mail.outbox.clear()
+        resp = self.client.post(reverse('add_employee'), {
+            'name': 'Fresh Hire',
+            'email': 'fresh.hire@a.com',
+            'phone_number': '9888877776',
+            'role': 'employee',
+            'address': 'Plot 10, Ghaziabad',
+        }, follow=True)
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode()
+        self.assertIn('id="mitrCredentialsModal"', html)
+        self.assertIn('fresh.hire@a.com', html)
+
+        m = re.search(r'id="mitrCredPassword"[^>]*>([^<]+)</code>', html)
+        self.assertIsNotNone(m)
+        temp_pw = m.group(1).strip()
+
+        # Refreshing the page clears the one-time credentials popup from session
+        refresh_html = self.client.get(reverse('employee_list')).content.decode()
+        self.assertNotIn('id="mitrCredentialsModal"', refresh_html)
+
+        # Credentials email was sent to the employee
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ['fresh.hire@a.com'])
+        self.assertIn(temp_pw, mail.outbox[0].body)
+
+        # New employee logs in for the first time with temp_pw -> redirected to change_password
+        self.client.logout()
+        login_resp = self.client.post(reverse('login_register'), {
+            'login': '1',
+            'email': 'fresh.hire@a.com',
+            'password': temp_pw,
+        })
+        self.assertEqual(login_resp.status_code, 302)
+        self.assertEqual(login_resp.url, reverse('change_password'))
+
+        # Trying to skip change_password and open /dashboard/ is blocked by ForcePasswordChangeMiddleware
+        bypass_resp = self.client.get(reverse('dashboard'))
+        self.assertEqual(bypass_resp.status_code, 302)
+        self.assertEqual(bypass_resp.url, reverse('change_password'))
+
+        # Employee sets their own personal password
+        change_resp = self.client.post(reverse('change_password'), {
+            'old_password': temp_pw,
+            'new_password1': 'MyNewPersonal@2026!',
+            'new_password2': 'MyNewPersonal@2026!',
+        })
+        self.assertEqual(change_resp.status_code, 302)
+        self.assertEqual(change_resp.url, reverse('dashboard'))
+
+        # Now dashboard opens cleanly and must_change_password is False
+        new_user = User.objects.get(email='fresh.hire@a.com')
+        self.assertFalse(new_user.must_change_password)
+        self.assertEqual(self.client.get(reverse('dashboard')).status_code, 200)
+
+    def test_ensure_superadmin_command_creates_and_promotes_with_no_company(self):
+        from django.core.management import call_command
+
+        call_command('ensure_superadmin', email='owner@mitr.io', password='OwnerPass@2026#')
+        owner = User.objects.get(email='owner@mitr.io')
+        self.assertTrue(owner.is_superadmin)
+        self.assertTrue(owner.is_superuser)
+        self.assertEqual(owner.company, '')
+        self.assertFalse(owner.must_change_password)
+
+        # Promoting an existing company user also clears their company to ''
+        call_command('ensure_superadmin', email='admin@test.com')
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.is_superadmin)
+        self.assertEqual(self.admin.company, '')

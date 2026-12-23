@@ -159,20 +159,11 @@
 
     <section class="right">
       <div class="form-wrap">
-        <section id="welcome" class="view{% if not active_form %} active{% endif %}">
-          <h1>Welcome</h1>
-          <p class="intro">Task Management System</p>
-          <div class="choice">
-            <button type="button" class="btn" onclick="show('login')">Login</button>
-            <button type="button" class="btn outline" onclick="show('register')">Register</button>
-          </div>
-        </section>
-
-        <!-- Login Form -->
-        <form id="login" method="POST" action="{% url 'login_register' %}" class="view{% if active_form == 'login' %} active{% endif %}">
+        <!-- Login-Only Form (Self-registration disabled; credentials issued by Company Admin) -->
+        <form id="login" method="POST" action="{% url 'login_register' %}" class="view active">
           {% csrf_token %}{% idempotency_token %}
-          <button class="back" type="button" onclick="show('welcome')">← Back</button>
           <h1>Login</h1>
+          <p class="intro">Sign in with your company credentials</p>
 
           {% if login_error %}
           <div class="error-banner">⚠ {{ login_error }}</div>
@@ -198,103 +189,13 @@
           </div>
 
           <button class="btn submit" type="submit" name="login">Login</button>
-          <p class="foot">First time here? <a onclick="show('register')">Register</a> instead.</p>
-        </form>
-
-        <!-- Register Form -->
-        <form id="register" method="POST" action="{% url 'login_register' %}" class="view register-wrap{% if active_form == 'register' %} active{% endif %}">
-          {% csrf_token %}{% idempotency_token %}
-          <button class="back" type="button" onclick="show('welcome')">← Back</button>
-          <h1>Register</h1>
-          <p class="intro">Create your account</p>
-
-          {% if general_error %}
-          <div class="error-banner">{{ general_error }}</div>
-          {% endif %}
-
-          <div class="fields">
-            <div class="field">
-              <label for="username">Username</label>
-              <input class="input" id="username" name="username" placeholder="Username" autocomplete="username">
-              {% if field_errors.Username %}
-                {% for err in field_errors.Username %}
-                <p class="inline-error">⚠ {{ err }}</p>
-                {% endfor %}
-              {% endif %}
-            </div>
-
-            <div class="field">
-              <label for="reg-email">Email</label>
-              <input class="input" id="reg-email" type="email" name="email" placeholder="Email" required autocomplete="email">
-              {% if field_errors.Email %}
-                {% for err in field_errors.Email %}
-                <p class="inline-error">⚠ {{ err }}</p>
-                {% endfor %}
-              {% endif %}
-            </div>
-
-            <div class="field">
-              <label for="role">Role</label>
-              <select id="role" name="role">
-                <option value="employee">Register as Employee</option>
-                <option value="coordinator">Register as Coordinator</option>
-              </select>
-              {% if field_errors.Role %}
-                {% for err in field_errors.Role %}
-                <p class="inline-error">⚠ {{ err }}</p>
-                {% endfor %}
-              {% endif %}
-            </div>
-
-            <div class="field">
-              <label for="password1">Password</label>
-              <div class="password">
-                <input class="input" id="password1" type="password" name="password1" placeholder="Password" required autocomplete="new-password">
-                <button type="button" class="eye" onclick="toggle('password1',this)" aria-label="Show password">◉</button>
-              </div>
-              <p class="hint">Use 8+ characters with letters, numbers and symbols</p>
-              {% if field_errors.Password %}
-                {% for err in field_errors.Password %}
-                <p class="inline-error">⚠ {{ err }}</p>
-                {% endfor %}
-              {% endif %}
-            </div>
-
-            <div class="field">
-              <label for="password2">Confirm Password</label>
-              <div class="password">
-                <input class="input" id="password2" type="password" name="password2" placeholder="Confirm Password" required autocomplete="new-password">
-                <button type="button" class="eye" onclick="toggle('password2',this)" aria-label="Show password">◉</button>
-              </div>
-              {% if field_errors.Confirm_Password %}
-                {% for err in field_errors.Confirm_Password %}
-                <p class="inline-error">⚠ {{ err }}</p>
-                {% endfor %}
-              {% endif %}
-            </div>
-
-            <div class="field">
-              <label for="company">Company</label>
-              <input class="input" id="company" name="company" placeholder="Company" value="NTPL">
-              {% if field_errors.Company %}
-                {% for err in field_errors.Company %}
-                <p class="inline-error">⚠ {{ err }}</p>
-                {% endfor %}
-              {% endif %}
-            </div>
-          </div>
-
-          <button class="btn submit" type="submit" name="register">Register</button>
+          <p class="foot">Account credentials are provided by your Company Administrator.</p>
         </form>
       </div>
     </section>
   </main>
 
   <script>
-    function show(id) {
-      document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === id));
-    }
-
     function toggle(id, b) {
       const i = document.getElementById(id);
       if (!i) return;
@@ -310,26 +211,8 @@
         email.focus();
         return;
       }
-      alert('Please contact your workspace administrator to reset your password.');
+      alert('Please contact your Company Administrator to reset your temporary password.');
     }
-
-    document.addEventListener('DOMContentLoaded', function() {
-      const activeForm = "{{ active_form|default:'' }}";
-      if (activeForm === 'register') {
-        show('register');
-      } else if (activeForm === 'login') {
-        show('login');
-      } else {
-        show('welcome');
-      }
-
-      const target = document.querySelector('.error-banner') || document.querySelector('.inline-error');
-      if (target) {
-        setTimeout(() => {
-          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }, 100);
-      }
-    });
   </script>
   <script src="{% static 'mitr-single-submit.js' %}"></script>
 </body>

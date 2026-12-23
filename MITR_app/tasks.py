@@ -445,3 +445,63 @@ def check_ended_subscriptions():
                 logger.error(f"Ended subscription mail failed for {sub.id} (rolled back): {e}")
     finally:
         connection.close()
+
+
+def send_account_credentials_email(
+    *, email, name, temp_password, company, role_label="Employee", login_url=""
+):
+    """Send newly generated login credentials to an Employee, Coordinator, or Company Admin."""
+    portal_line = f"Login Portal: {login_url}\n" if login_url else ""
+    message = f"""Dear {name},
+
+An account has been created for you on MITR ({role_label} — {company}).
+
+Here are your login credentials:
+{portal_line}Email: {email}
+Temporary Password: {temp_password}
+
+For your security, you will be asked to change this temporary password immediately when you sign in for the first time.
+
+{EMAIL_SIGNATURE}
+"""
+    try:
+        send_mail(
+            subject=f"Your MITR Login Credentials ({company})",
+            message=message,
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[email],
+            fail_silently=False,
+        )
+        logger.info("Credentials email sent to %s (%s)", email, role_label)
+    except Exception as e:
+        logger.error("Error sending credentials email to %s: %s", email, e)
+
+
+def dispatch_credentials_email_immediately(
+    *, email, name, temp_password, company, role_label="Employee", login_url=""
+):
+    """Deliver temporary credentials immediately without storing plaintext passwords in the DB queue."""
+    import sys
+    import threading
+    from django.db import close_old_connections, transaction
+
+    kwargs = {
+        "email": email,
+        "name": name,
+        "temp_password": temp_password,
+        "company": company,
+        "role_label": role_label,
+        "login_url": login_url,
+    }
+    if "test" in sys.argv:
+        send_account_credentials_email(**kwargs)
+        return
+
+    def _runner():
+        try:
+            close_old_connections()
+            send_account_credentials_email(**kwargs)
+        finally:
+            close_old_connections()
+
+    transaction.on_commit(lambda: threading.Thread(target=_runner, daemon=True).start())
