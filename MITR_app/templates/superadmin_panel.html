@@ -299,13 +299,18 @@
                 <span style="font-size: 10.5px; color: #9a5b00; background: #fff4e5; padding: 1px 6px; border-radius: 4px; margin-left: 4px; font-weight: 600;">Temp PW</span>
                 {% endif %}
               </div>
-              <form method="POST" action="{% url 'superadmin_panel' %}" style="margin: 0; flex-shrink: 0;">
-                {% csrf_token %}{% idempotency_token %}
-                <input type="hidden" name="admin_user_id" value="{{ adm.id }}">
-                <button type="submit" name="reset_admin_password" value="1" style="padding: 4px 9px; font-size: 11.5px; font-weight: 600; border-radius: 6px; border: 1px solid #b5c7bd; background: #fff; color: #2b3f35; cursor: pointer;" title="Generate a new temporary password">
-                  Reset PW
+              <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+                <button type="button" onclick="window.openMitrChatWith({{ adm.id }})" style="padding: 4px 9px; font-size: 11.5px; font-weight: 600; border-radius: 6px; border: 1px solid #4f6f60; background: #eef5f1; color: #214031; cursor: pointer;" title="Encrypted chat with this Company Admin">
+                  <i class="fas fa-comments" aria-hidden="true"></i> Chat
                 </button>
-              </form>
+                <form method="POST" action="{% url 'superadmin_panel' %}" style="margin: 0;">
+                  {% csrf_token %}{% idempotency_token %}
+                  <input type="hidden" name="admin_user_id" value="{{ adm.id }}">
+                  <button type="submit" name="reset_admin_password" value="1" style="padding: 4px 9px; font-size: 11.5px; font-weight: 600; border-radius: 6px; border: 1px solid #b5c7bd; background: #fff; color: #2b3f35; cursor: pointer;" title="Generate a new temporary password">
+                    Reset PW
+                  </button>
+                </form>
+              </div>
             </div>
             {% empty %}
             <span style="font-size: 12.5px; color: #6e7f76;">No dedicated Company Admin yet</span>

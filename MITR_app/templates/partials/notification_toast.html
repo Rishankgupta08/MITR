@@ -87,7 +87,14 @@
         return;
       }
       markNotificationRead(notif.id).finally(() => {
-        window.location.href = notif.link || '/dashboard/';
+        const dest = notif.link || '/dashboard/';
+        const chatMatch = dest.match(/[?&]open_chat=(\d+)/);
+        if (chatMatch && window.openMitrChatWith) {
+          toast.remove();
+          window.openMitrChatWith(Number(chatMatch[1]));
+          return;
+        }
+        window.location.href = dest;
       });
     });
 
@@ -108,6 +115,9 @@
     const countPill = document.getElementById('mitrNotifCountPill');
     const listEl = document.getElementById('mitrNotifList');
 
+    if (typeof data.unread_chat_count === 'number' && window.updateMitrChatBadge) {
+      window.updateMitrChatBadge(data.unread_chat_count);
+    }
     if (blueDot) {
       blueDot.classList.toggle('hidden', data.unread_count <= 0);
     }
@@ -180,6 +190,15 @@
           e.preventDefault();
           const href = item.getAttribute('href') || '/dashboard/';
           markNotificationRead(id).finally(() => {
+            const chatMatch = href.match(/[?&]open_chat=(\d+)/);
+            if (chatMatch && window.openMitrChatWith) {
+              if (dropdown) {
+                dropdown.classList.remove('open');
+                dropdown.setAttribute('aria-hidden', 'true');
+              }
+              window.openMitrChatWith(Number(chatMatch[1]));
+              return;
+            }
             window.location.href = href;
           });
         }

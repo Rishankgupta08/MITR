@@ -8,7 +8,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
 from django.urls import reverse
 from django.utils import timezone
-from .models import Task, Employee, Subscription, TaskComment, Notification, SubmissionToken
+from .models import Task, Employee, Subscription, TaskComment, Notification, SubmissionToken, DirectMessage
 from django.db import transaction, IntegrityError
 from urllib.parse import urlencode
 from .forms import TaskForm, RegistrationForm, LoginForm, EmployeeForm
@@ -930,8 +930,21 @@ def employee_list_view(request):
         employees = employees.filter(
             Q(name__icontains=search_query) | Q(email__icontains=search_query)
         )
+    employees_list = list(employees)
+    emails_lower = [(e.email or '').lower() for e in employees_list if e.email]
+    uid_by_email = {
+        (em or '').lower(): uid
+        for uid, em in User.objects.filter(email__in=[e.email for e in employees_list if e.email]).values_list('id', 'email')
+    }
+    if len(uid_by_email) < len(emails_lower):
+        for u_obj in User.objects.all().only('id', 'email'):
+            if (u_obj.email or '').lower() in emails_lower:
+                uid_by_email[(u_obj.email or '').lower()] = u_obj.id
+    for emp_item in employees_list:
+        emp_item.chat_user_id = emp_item.user_id or uid_by_email.get((emp_item.email or '').lower())
+
     return render(request, 'employee_list.html', {
-        'employees': employees,
+        'employees': employees_list,
         'is_employee': is_employee,
         'is_superuser': is_superuser,
         'employee': employee,
@@ -1395,8 +1408,12 @@ def notifications_poll(request):
         }
         for n in qs[:15]
     ]
+    unread_chat_count = DirectMessage.objects.filter(
+        recipient=request.user, is_read=False
+    ).count()
     return JsonResponse({
         'unread_count': unread_count,
+        'unread_chat_count': unread_chat_count,
         'notifications': items,
     })
 
@@ -1721,4 +1738,146 @@ def reactivate_subscription(request, subscription_id):
         f'Subscription for {subscription.customer_name} reactivated until {timezone.localtime(end_date).strftime("%Y-%m-%d")}.',
     )
     return redirect(return_url)
+
+
+@login_required
+def chat_contacts_api(request):
+    """Return allowed 2-way chat contacts for the current user (strictly RBAC & tenant isolated)."""
+    from .chat import list_allowed_contacts
+
+    contacts = list_allowed_contacts(request.user)
+    total_unread = sum(c['unread_count'] for c in contacts)
+    return JsonResponse({
+        'contacts': contacts,
+        'total_unread': total_unread,
+    })
+
+
+@login_required
+def chat_thread_api(request, user_id):
+    """Fetch and decrypt the 1-to-1 private conversation with `user_id`."""
+    from django.db.models import Q
+    from .chat import can_users_chat, decrypt_chat_text, get_chat_identity
+
+    peer = get_object_or_404(User, pk=user_id, is_active=True)
+    if not can_users_chat(request.user, peer):
+        return JsonResponse({'error': 'Access denied by role/company policy.'}, status=403)
+
+    # Mark incoming unread direct messages (and matching chat notifications) read
+    DirectMessage.objects.filter(
+        sender=peer, recipient=request.user, is_read=False
+    ).update(is_read=True)
+    Notification.objects.filter(
+        recipient=request.user,
+        is_read=False,
+        link__endswith=f"open_chat={peer.id}",
+    ).update(is_read=True)
+
+    qs = DirectMessage.objects.filter(
+        Q(sender=request.user, recipient=peer) | Q(sender=peer, recipient=request.user)
+    )
+    after_raw = (request.GET.get('after') or '').strip()
+    if after_raw.isdigit():
+        qs = qs.filter(id__gt=int(after_raw))
+
+    messages_data = [
+        {
+            'id': m.id,
+            'mine': m.sender_id == request.user.id,
+            'text': decrypt_chat_text(m.sender_id, m.recipient_id, m.ciphertext),
+            'created_at': timezone.localtime(m.created_at).strftime('%b %d, %I:%M %p'),
+        }
+        for m in qs.order_by('created_at')[:200]
+    ]
+
+    p_role, p_label, p_comp, p_name = get_chat_identity(peer)
+    unread_chat_total = DirectMessage.objects.filter(
+        recipient=request.user, is_read=False
+    ).count()
+
+    return JsonResponse({
+        'peer': {
+            'id': peer.id,
+            'name': p_name,
+            'email': peer.email,
+            'role': p_role,
+            'role_label': p_label,
+            'company': p_comp,
+        },
+        'messages': messages_data,
+        'unread_chat_count': unread_chat_total,
+    })
+
+
+@login_required
+def chat_send_api(request, user_id):
+    """Encrypt and store a 1-to-1 chat message and trigger an in-app notification."""
+    import json
+    from .chat import can_users_chat, encrypt_chat_text, get_chat_identity
+
+    if request.method != 'POST':
+        return JsonResponse({'error': 'POST required.'}, status=405)
+
+    peer = get_object_or_404(User, pk=user_id, is_active=True)
+    if not can_users_chat(request.user, peer):
+        return JsonResponse({'error': 'Access denied by role/company policy.'}, status=403)
+
+    payload = {}
+    if request.content_type and 'application/json' in request.content_type and request.body:
+        try:
+            payload = json.loads(request.body.decode('utf-8'))
+        except ValueError:
+            payload = {}
+
+    raw_text = payload.get('message') if 'message' in payload else request.POST.get('message', '')
+    text = (raw_text or '').strip()
+    if not text:
+        return JsonResponse({'error': 'Message cannot be empty.'}, status=400)
+    text = text[:4000]
+
+    idem_key = (
+        payload.get('idempotency_key')
+        if 'idempotency_key' in payload
+        else request.POST.get('idempotency_key', '')
+    )
+    idem_key = (idem_key or '').strip()[:64]
+    if idem_key:
+        try:
+            with transaction.atomic():
+                SubmissionToken.objects.create(key=idem_key, user=request.user)
+        except IntegrityError:
+            return JsonResponse({'duplicate': True}, status=200)
+
+    ciphertext = encrypt_chat_text(request.user.id, peer.id, text)
+    dm = DirectMessage.objects.create(
+        sender=request.user,
+        recipient=peer,
+        ciphertext=ciphertext,
+    )
+
+    _, sender_role_label, sender_comp, sender_disp = get_chat_identity(request.user)
+    role_badge = (
+        f"{sender_role_label} ({sender_comp})"
+        if (sender_comp and getattr(peer, 'is_superadmin', False))
+        else sender_role_label
+    )
+    base_dest = reverse('superadmin_panel') if getattr(peer, 'is_superadmin', False) else reverse('dashboard')
+    Notification.objects.create(
+        recipient=peer,
+        sender_name=sender_disp,
+        sender_role=role_badge,
+        title=f"New Message from {sender_disp}",
+        message="🔒 Encrypted direct message — click to open chat",
+        link=f"{base_dest}?open_chat={request.user.id}",
+    )
+
+    return JsonResponse({
+        'success': True,
+        'message': {
+            'id': dm.id,
+            'mine': True,
+            'text': text,
+            'created_at': timezone.localtime(dm.created_at).strftime('%b %d, %I:%M %p'),
+        },
+    })
 

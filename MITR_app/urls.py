@@ -28,4 +28,7 @@ urlpatterns = [
     path('notifications/poll/', views.notifications_poll, name='notifications_poll'),
     path('notifications/<int:notification_id>/read/', views.mark_notification_read, name='mark_notification_read'),
     path('notifications/read-all/', views.mark_all_notifications_read, name='mark_all_notifications_read'),
+    path('chat/contacts/', views.chat_contacts_api, name='chat_contacts_api'),
+    path('chat/thread/<int:user_id>/', views.chat_thread_api, name='chat_thread_api'),
+    path('chat/send/<int:user_id>/', views.chat_send_api, name='chat_send_api'),
 ] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

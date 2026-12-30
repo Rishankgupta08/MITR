@@ -1,0 +1,654 @@
+{% if request.user.is_authenticated and not request.user.must_change_password %}
+<style>
+  .mitr-chat-fab {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    z-index: 9980;
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 12px 18px;
+    border: none;
+    border-radius: 999px;
+    background: #355446;
+    color: #ffffff;
+    font-family: 'Inter', 'Segoe UI', sans-serif;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: 0 12px 28px rgba(15, 32, 24, 0.28);
+    transition: transform 0.2s ease, background-color 0.2s ease;
+  }
+  .mitr-chat-fab:hover {
+    background: #284236;
+    transform: translateY(-2px);
+  }
+  .mitr-chat-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: #2563eb;
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+  }
+  .mitr-chat-badge.hidden { display: none; }
+
+  .mitr-chat-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(12, 20, 16, 0.35);
+    backdrop-filter: blur(2px);
+    z-index: 9990;
+    display: none;
+  }
+  .mitr-chat-backdrop.open { display: block; }
+
+  .mitr-chat-drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 390px;
+    max-width: 100vw;
+    background: #f8faf9;
+    z-index: 9995;
+    box-shadow: -14px 0 42px rgba(10, 22, 16, 0.22);
+    display: flex;
+    flex-direction: column;
+    transform: translateX(102%);
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    font-family: 'Inter', 'Segoe UI', sans-serif;
+  }
+  .mitr-chat-drawer.open {
+    transform: translateX(0);
+  }
+
+  .mitr-chat-head {
+    background: #355446;
+    color: #ffffff;
+    padding: 16px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .mitr-chat-head-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .mitr-chat-head-sub {
+    font-size: 11.5px;
+    color: rgba(255, 255, 255, 0.8);
+    margin-top: 2px;
+  }
+  .mitr-chat-icon-btn {
+    background: rgba(255, 255, 255, 0.14);
+    border: none;
+    color: #ffffff;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+  }
+  .mitr-chat-icon-btn:hover { background: rgba(255, 255, 255, 0.24); }
+
+  .mitr-chat-search-box {
+    padding: 12px 14px;
+    background: #ffffff;
+    border-bottom: 1px solid #e3ebe6;
+    flex-shrink: 0;
+  }
+  .mitr-chat-search-box input {
+    width: 100%;
+    padding: 9px 12px;
+    border: 1px solid #cdd8d2;
+    border-radius: 8px;
+    font-size: 13.5px;
+    outline: none;
+    background: #f9fbfa;
+  }
+  .mitr-chat-search-box input:focus { border-color: #4f6f60; background: #fff; }
+
+  .mitr-chat-contacts {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px 10px;
+  }
+  .mitr-chat-contact-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 11px 12px;
+    border: 1px solid transparent;
+    border-radius: 11px;
+    background: #ffffff;
+    margin-bottom: 7px;
+    cursor: pointer;
+    text-align: left;
+    box-shadow: 0 2px 6px rgba(15, 28, 21, 0.04);
+    transition: background-color 0.16s ease, border-color 0.16s ease;
+  }
+  .mitr-chat-contact-item:hover {
+    background: #eef5f0;
+    border-color: #c6d8cd;
+  }
+  .mitr-chat-avatar {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: #dfeae3;
+    color: #264235;
+    font-weight: 700;
+    font-size: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .mitr-chat-role-pill {
+    display: inline-block;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: #e6efe9;
+    color: #284637;
+    margin-left: 5px;
+  }
+
+  .mitr-chat-thread-view {
+    display: none;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  .mitr-chat-thread-view.active {
+    display: flex;
+  }
+  .mitr-chat-thread-bar {
+    padding: 10px 14px;
+    background: #ffffff;
+    border-bottom: 1px solid #e1eae4;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .mitr-chat-back-btn {
+    padding: 6px 10px;
+    border-radius: 7px;
+    border: 1px solid #cad7d0;
+    background: #f5f8f6;
+    color: #22352c;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .mitr-chat-messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .mitr-chat-bubble {
+    max-width: 82%;
+    padding: 10px 13px;
+    border-radius: 13px;
+    font-size: 13.5px;
+    line-height: 1.45;
+    word-wrap: break-word;
+    white-space: pre-wrap;
+  }
+  .mitr-chat-bubble.mine {
+    align-self: flex-end;
+    background: #436455;
+    color: #ffffff;
+    border-bottom-right-radius: 4px;
+  }
+  .mitr-chat-bubble.theirs {
+    align-self: flex-start;
+    background: #ffffff;
+    color: #192620;
+    border: 1px solid #dfe8e2;
+    border-bottom-left-radius: 4px;
+  }
+  .mitr-chat-time {
+    display: block;
+    font-size: 10.5px;
+    margin-top: 4px;
+    opacity: 0.72;
+  }
+
+  .mitr-chat-composer {
+    padding: 12px 14px;
+    background: #ffffff;
+    border-top: 1px solid #e1eae4;
+    display: flex;
+    gap: 8px;
+    align-items: flex-end;
+    flex-shrink: 0;
+  }
+  .mitr-chat-composer textarea {
+    flex: 1;
+    resize: none;
+    border: 1px solid #c7d4cd;
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-size: 13.5px;
+    font-family: inherit;
+    max-height: 96px;
+    min-height: 40px;
+    outline: none;
+  }
+  .mitr-chat-composer textarea:focus { border-color: #436455; }
+  .mitr-chat-send-btn {
+    height: 40px;
+    padding: 0 16px;
+    border: none;
+    border-radius: 10px;
+    background: #436455;
+    color: #ffffff;
+    font-weight: 600;
+    font-size: 13.5px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .mitr-chat-send-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+</style>
+
+<!-- Floating Side Chat Launcher -->
+<button type="button" class="mitr-chat-fab" id="mitrChatFab" onclick="window.toggleMitrChatDrawer()" aria-label="Open encrypted messages">
+  <i class="fas fa-comments" aria-hidden="true"></i>
+  <span>Messages</span>
+  <span class="mitr-chat-badge {% if not unread_chat_count %}hidden{% endif %}" id="mitrFabChatBadge">{{ unread_chat_count }}</span>
+</button>
+
+<div class="mitr-chat-backdrop" id="mitrChatBackdrop" onclick="window.closeMitrChatDrawer()"></div>
+
+<aside class="mitr-chat-drawer" id="mitrChatDrawer" aria-label="Encrypted Direct Messages" aria-hidden="true">
+  <div class="mitr-chat-head">
+    <div>
+      <h3 class="mitr-chat-head-title">
+        <i class="fas fa-lock" style="font-size: 13px;" aria-hidden="true"></i>
+        <span>Direct Messages</span>
+      </h3>
+      <div class="mitr-chat-head-sub">Encrypted at rest &middot; Role &amp; company isolated</div>
+    </div>
+    <button type="button" class="mitr-chat-icon-btn" onclick="window.closeMitrChatDrawer()" aria-label="Close chat">&times;</button>
+  </div>
+
+  <!-- Contacts View -->
+  <div id="mitrChatContactsPanel" style="display: flex; flex-direction: column; flex: 1; min-height: 0;">
+    <div class="mitr-chat-search-box">
+      <input type="text" id="mitrChatSearchInput" placeholder="Search allowed contacts...">
+    </div>
+    <div class="mitr-chat-contacts" id="mitrChatContactsList">
+      <div style="text-align: center; padding: 28px 16px; color: #64766c; font-size: 13px;">Loading contacts...</div>
+    </div>
+  </div>
+
+  <!-- 1-on-1 Thread View -->
+  <div class="mitr-chat-thread-view" id="mitrChatThreadPanel">
+    <div class="mitr-chat-thread-bar">
+      <button type="button" class="mitr-chat-back-btn" onclick="window.showMitrChatContacts()">← Back</button>
+      <div style="min-width: 0; flex: 1;">
+        <div id="mitrChatPeerName" style="font-size: 14px; font-weight: 700; color: #16221c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"></div>
+        <div id="mitrChatPeerMeta" style="font-size: 11.5px; color: #586c61;"></div>
+      </div>
+    </div>
+
+    <div class="mitr-chat-messages" id="mitrChatMessagesBox"></div>
+
+    <form class="mitr-chat-composer" id="mitrChatSendForm">
+      <textarea id="mitrChatInput" rows="1" placeholder="Write an encrypted message..." required></textarea>
+      <button type="submit" class="mitr-chat-send-btn" id="mitrChatSendBtn">
+        <i class="fas fa-paper-plane" aria-hidden="true"></i>
+      </button>
+    </form>
+  </div>
+</aside>
+
+<script>
+(function () {
+  if (window.__mitrChatInitialized) return;
+  window.__mitrChatInitialized = true;
+
+  var contactsCache = [];
+  var activePeerId = null;
+  var lastMessageId = 0;
+  var threadTimer = null;
+  var sendingInFlight = false;
+
+  function getCsrf() {
+    var wrapper = document.getElementById('mitrNotifWrapper');
+    if (wrapper && wrapper.getAttribute('data-csrf-token')) {
+      return wrapper.getAttribute('data-csrf-token');
+    }
+    var inp = document.querySelector('input[name="csrfmiddlewaretoken"]');
+    if (inp && inp.value) return inp.value;
+    var m = document.cookie.split('; ').find(function (r) { return r.indexOf('csrftoken=') === 0; });
+    return m ? decodeURIComponent(m.split('=')[1]) : '';
+  }
+
+  function esc(s) {
+    return String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function makeIdemKey() {
+    if (window.crypto && window.crypto.randomUUID) {
+      return window.crypto.randomUUID().replace(/-/g, '');
+    }
+    return 'chat_' + Date.now() + '_' + Math.random().toString(36).slice(2, 12);
+  }
+
+  window.updateMitrChatBadge = function (count) {
+    var n = Number(count || 0);
+    ['mitrFabChatBadge', 'mitrSidebarChatBadge'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = String(n);
+      el.classList.toggle('hidden', n <= 0);
+    });
+  };
+
+  function renderContacts(filterText) {
+    var box = document.getElementById('mitrChatContactsList');
+    if (!box) return;
+    var q = (filterText || '').trim().toLowerCase();
+    var rows = contactsCache.filter(function (c) {
+      if (!q) return true;
+      return (
+        (c.name || '').toLowerCase().indexOf(q) !== -1 ||
+        (c.email || '').toLowerCase().indexOf(q) !== -1 ||
+        (c.company || '').toLowerCase().indexOf(q) !== -1 ||
+        (c.role_label || '').toLowerCase().indexOf(q) !== -1
+      );
+    });
+
+    if (!rows.length) {
+      box.innerHTML = '<div style="text-align:center;padding:30px 16px;color:#64766c;font-size:13px;">No contacts available for your role.</div>';
+      return;
+    }
+
+    box.innerHTML = rows.map(function (c) {
+      var initials = (c.name || c.email || '?').trim().slice(0, 2).toUpperCase();
+      var compSuffix = c.company ? ' &middot; ' + esc(c.company) : '';
+      var badge = c.unread_count > 0
+        ? '<span class="mitr-chat-badge">' + c.unread_count + '</span>'
+        : '';
+      return (
+        '<button type="button" class="mitr-chat-contact-item" data-peer-id="' + c.id + '">' +
+          '<span class="mitr-chat-avatar">' + esc(initials) + '</span>' +
+          '<div style="flex:1;min-width:0;">' +
+            '<div style="font-size:13.5px;font-weight:700;color:#17231d;display:flex;align-items:center;flex-wrap:wrap;gap:4px;">' +
+              '<span>' + esc(c.name) + '</span>' +
+              '<span class="mitr-chat-role-pill">' + esc(c.role_label) + '</span>' +
+            '</div>' +
+            '<div style="font-size:11.5px;color:#5a6d62;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' +
+              esc(c.email) + compSuffix +
+            '</div>' +
+          '</div>' +
+          badge +
+        '</button>'
+      );
+    }).join('');
+
+    box.querySelectorAll('.mitr-chat-contact-item').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var pid = Number(btn.getAttribute('data-peer-id'));
+        if (pid) window.openMitrChatWith(pid);
+      });
+    });
+  }
+
+  function fetchContacts() {
+    return fetch('/chat/contacts/', { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (!data) return;
+        contactsCache = data.contacts || [];
+        window.updateMitrChatBadge(data.total_unread || 0);
+        var searchEl = document.getElementById('mitrChatSearchInput');
+        renderContacts(searchEl ? searchEl.value : '');
+      })
+      .catch(function () {});
+  }
+
+  function appendMessages(msgs, replaceAll) {
+    var box = document.getElementById('mitrChatMessagesBox');
+    if (!box) return;
+    if (replaceAll) {
+      box.innerHTML = '';
+      lastMessageId = 0;
+    }
+    if (replaceAll && (!msgs || !msgs.length)) {
+      box.innerHTML = '<div id="mitrChatEmptyHint" style="text-align:center;margin:auto;color:#687a70;font-size:13px;padding:24px;">🔒 Messages in this conversation are encrypted at rest and visible only to the two of you.</div>';
+      return;
+    }
+    var emptyHint = document.getElementById('mitrChatEmptyHint');
+    if (emptyHint && msgs && msgs.length) emptyHint.remove();
+
+    (msgs || []).forEach(function (m) {
+      if (m.id <= lastMessageId) return;
+      lastMessageId = m.id;
+      var div = document.createElement('div');
+      div.className = 'mitr-chat-bubble ' + (m.mine ? 'mine' : 'theirs');
+      div.innerHTML = esc(m.text) + '<span class="mitr-chat-time">' + esc(m.created_at) + '</span>';
+      box.appendChild(div);
+    });
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function pollActiveThread() {
+    if (!activePeerId) return;
+    var url = '/chat/thread/' + activePeerId + '/?after=' + lastMessageId;
+    fetch(url, { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (!data || !activePeerId) return;
+        if (data.messages && data.messages.length) {
+          appendMessages(data.messages, false);
+        }
+        if (typeof data.unread_chat_count === 'number') {
+          window.updateMitrChatBadge(data.unread_chat_count);
+        }
+      })
+      .catch(function () {});
+  }
+
+  function stopThreadPolling() {
+    if (threadTimer) {
+      clearInterval(threadTimer);
+      threadTimer = null;
+    }
+  }
+
+  window.openMitrChatDrawer = function () {
+    var drawer = document.getElementById('mitrChatDrawer');
+    var backdrop = document.getElementById('mitrChatBackdrop');
+    if (!drawer) return;
+    drawer.classList.add('open');
+    drawer.setAttribute('aria-hidden', 'false');
+    if (backdrop) backdrop.classList.add('open');
+    if (!activePeerId) {
+      fetchContacts();
+    }
+  };
+
+  window.closeMitrChatDrawer = function () {
+    var drawer = document.getElementById('mitrChatDrawer');
+    var backdrop = document.getElementById('mitrChatBackdrop');
+    if (!drawer) return;
+    drawer.classList.remove('open');
+    drawer.setAttribute('aria-hidden', 'true');
+    if (backdrop) backdrop.classList.remove('open');
+    stopThreadPolling();
+    activePeerId = null;
+  };
+
+  window.toggleMitrChatDrawer = function () {
+    var drawer = document.getElementById('mitrChatDrawer');
+    if (drawer && drawer.classList.contains('open')) {
+      window.closeMitrChatDrawer();
+    } else {
+      window.showMitrChatContacts();
+      window.openMitrChatDrawer();
+    }
+  };
+
+  window.showMitrChatContacts = function () {
+    stopThreadPolling();
+    activePeerId = null;
+    lastMessageId = 0;
+    var cPanel = document.getElementById('mitrChatContactsPanel');
+    var tPanel = document.getElementById('mitrChatThreadPanel');
+    if (cPanel) cPanel.style.display = 'flex';
+    if (tPanel) tPanel.classList.remove('active');
+    fetchContacts();
+  };
+
+  window.openMitrChatWith = function (peerId) {
+    if (!peerId) return;
+    window.openMitrChatDrawer();
+    activePeerId = Number(peerId);
+    lastMessageId = 0;
+
+    var cPanel = document.getElementById('mitrChatContactsPanel');
+    var tPanel = document.getElementById('mitrChatThreadPanel');
+    if (cPanel) cPanel.style.display = 'none';
+    if (tPanel) tPanel.classList.add('active');
+
+    var box = document.getElementById('mitrChatMessagesBox');
+    if (box) box.innerHTML = '<div style="text-align:center;margin:auto;color:#687a70;font-size:13px;">Decrypting conversation...</div>';
+
+    fetch('/chat/thread/' + activePeerId + '/', { credentials: 'same-origin' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('Access denied');
+        return r.json();
+      })
+      .then(function (data) {
+        if (!data || activePeerId !== Number(peerId)) return;
+        var p = data.peer || {};
+        document.getElementById('mitrChatPeerName').textContent = p.name || p.email || 'Contact';
+        document.getElementById('mitrChatPeerMeta').textContent =
+          (p.role_label || '') + (p.company ? ' · ' + p.company : '') + ' · 🔒 Encrypted';
+        appendMessages(data.messages || [], true);
+        if (typeof data.unread_chat_count === 'number') {
+          window.updateMitrChatBadge(data.unread_chat_count);
+        }
+        var inp = document.getElementById('mitrChatInput');
+        if (inp) inp.focus();
+        stopThreadPolling();
+        threadTimer = setInterval(pollActiveThread, 4000);
+      })
+      .catch(function () {
+        window.showMitrChatContacts();
+      });
+  };
+
+  document.addEventListener('DOMContentLoaded', function () {
+    var searchEl = document.getElementById('mitrChatSearchInput');
+    if (searchEl) {
+      searchEl.addEventListener('input', function () {
+        renderContacts(searchEl.value);
+      });
+    }
+
+    var form = document.getElementById('mitrChatSendForm');
+    var input = document.getElementById('mitrChatInput');
+    var sendBtn = document.getElementById('mitrChatSendBtn');
+
+    if (input && form) {
+      input.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit', { cancelable: true }));
+        }
+      });
+    }
+
+    if (form) {
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        if (sendingInFlight || !activePeerId || !input) return;
+        var text = input.value.trim();
+        if (!text) return;
+
+        sendingInFlight = true;
+        if (sendBtn) sendBtn.disabled = true;
+        var idemKey = makeIdemKey();
+
+        fetch('/chat/send/' + activePeerId + '/', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': getCsrf(),
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+          body: JSON.stringify({ message: text, idempotency_key: idemKey }),
+        })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (data) {
+            if (data && data.message) {
+              input.value = '';
+              appendMessages([data.message], false);
+            }
+          })
+          .finally(function () {
+            sendingInFlight = false;
+            if (sendBtn) sendBtn.disabled = false;
+            input.focus();
+          });
+      });
+    }
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' || e.key === 'Esc') {
+        var drawer = document.getElementById('mitrChatDrawer');
+        if (drawer && drawer.classList.contains('open')) {
+          window.closeMitrChatDrawer();
+        }
+      }
+    });
+
+    // Auto-open conversation if navigated via notification `?open_chat=<user_id>`
+    var params = new URLSearchParams(window.location.search);
+    var openPeer = params.get('open_chat');
+    if (openPeer && /^\d+$/.test(openPeer)) {
+      window.openMitrChatWith(Number(openPeer));
+      params.delete('open_chat');
+      var cleanQs = params.toString();
+      window.history.replaceState({}, '', window.location.pathname + (cleanQs ? '?' + cleanQs : ''));
+    }
+  });
+})();
+</script>
+{% endif %}

@@ -247,3 +247,32 @@ class SubmissionToken(models.Model):
 
     def __str__(self):
         return self.key
+
+
+
+class DirectMessage(models.Model):
+    """Encrypted 1-to-1 RBAC-isolated direct chat message."""
+
+    sender = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='sent_direct_messages',
+    )
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='received_direct_messages',
+    )
+    ciphertext = models.TextField()
+    is_read = models.BooleanField(default=False, db_index=True)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        ordering = ['created_at']
+        indexes = [
+            models.Index(fields=['recipient', 'is_read']),
+            models.Index(fields=['sender', 'recipient', 'created_at']),
+        ]
+
+    def __str__(self):
+        return f"Encrypted message #{self.pk} ({self.sender_id} -> {self.recipient_id})"

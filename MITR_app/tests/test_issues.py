@@ -1222,3 +1222,178 @@ class TestClientAutofillAndSubscriptionReactivate(BaseTestCase):
             'ending_reminder': '1 Week',
         })
         self.assertEqual(r_cross.status_code, 404)
+
+
+class TestRBACEncryptedSideChat(BaseTestCase):
+
+    def setUp(self):
+        super().setUp()
+        self.superadmin = User.objects.create_superuser(
+            username='SuperAdmin',
+            email='superboss@mitr.io',
+            password='SuperBoss@1234#',
+            company='',
+        )
+        self.superadmin.is_superadmin = True
+        self.superadmin.save()
+
+        self.admin_b = User.objects.create_superuser(
+            username='admin_b',
+            email='admin@companyb.com',
+            password='AdminB@1234#',
+            company='CompanyB',
+        )
+
+        self.emp2_user = User.objects.create_user(
+            username='emp2_a',
+            email='emp2@test.com',
+            password='Emp2@1234#',
+            company='CompanyA',
+            is_superuser=False,
+        )
+        self.emp2 = Employee.objects.create(
+            user=self.emp2_user,
+            name='Second Employee',
+            email='emp2@test.com',
+            company='CompanyA',
+            coordinator=False,
+            phone_number='9000000099',
+        )
+
+    def test_superadmin_can_only_chat_with_company_admins_never_coordinators_or_employees(self):
+        from MITR_app.models import DirectMessage
+
+        self.client.login(username='superboss@mitr.io', password='SuperBoss@1234#')
+        contacts = self.client.get(reverse('chat_contacts_api')).json()['contacts']
+        contact_ids = {c['id'] for c in contacts}
+
+        # SuperAdmin sees CompanyA Admin and CompanyB Admin ONLY
+        self.assertIn(self.admin.id, contact_ids)
+        self.assertIn(self.admin_b.id, contact_ids)
+        self.assertNotIn(self.coord_user.id, contact_ids)
+        self.assertNotIn(self.emp_user.id, contact_ids)
+        self.assertNotIn(self.other_user.id, contact_ids)
+
+        # SuperAdmin is strictly 403-blocked from messaging or viewing Coordinator / Employee threads
+        for forbidden_u in (self.coord_user, self.emp_user, self.other_user):
+            r_send = self.client.post(
+                reverse('chat_send_api', args=[forbidden_u.id]),
+                data=json.dumps({'message': 'Should fail'}),
+                content_type='application/json',
+            )
+            self.assertEqual(r_send.status_code, 403)
+            r_thread = self.client.get(reverse('chat_thread_api', args=[forbidden_u.id]))
+            self.assertEqual(r_thread.status_code, 403)
+        self.assertEqual(DirectMessage.objects.count(), 0)
+
+        # 2-way SuperAdmin <-> Company Admin chat works in both directions
+        r_sa_to_adm = self.client.post(
+            reverse('chat_send_api', args=[self.admin.id]),
+            data=json.dumps({'message': 'Hello CompanyA Admin', 'idempotency_key': 'sa-msg-1'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_sa_to_adm.status_code, 200)
+
+        self.client.logout()
+        self.client.login(username='admin@test.com', password='Admin@1234#')
+        r_adm_to_sa = self.client.post(
+            reverse('chat_send_api', args=[self.superadmin.id]),
+            data=json.dumps({'message': 'Hello Boss!', 'idempotency_key': 'adm-msg-1'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r_adm_to_sa.status_code, 200)
+
+        thread = self.client.get(reverse('chat_thread_api', args=[self.superadmin.id])).json()['messages']
+        self.assertEqual([m['text'] for m in thread], ['Hello CompanyA Admin', 'Hello Boss!'])
+
+    def test_company_admin_coordinator_and_employee_two_way_chat_with_strict_tenant_isolation(self):
+        # 1. CompanyA Admin sees SuperAdmin + CompanyA Coordinator + CompanyA Employees, NEVER CompanyB
+        self.client.login(username='admin@test.com', password='Admin@1234#')
+        adm_contacts = {c['id'] for c in self.client.get(reverse('chat_contacts_api')).json()['contacts']}
+        self.assertIn(self.superadmin.id, adm_contacts)
+        self.assertIn(self.coord_user.id, adm_contacts)
+        self.assertIn(self.emp_user.id, adm_contacts)
+        self.assertNotIn(self.other_user.id, adm_contacts)
+        self.assertNotIn(self.admin_b.id, adm_contacts)
+
+        # Cross-company message is 403-blocked
+        self.assertEqual(
+            self.client.post(reverse('chat_send_api', args=[self.other_user.id]), {'message': 'Leak'}).status_code,
+            403,
+        )
+
+        # 2. Employee sees own Coordinator & own Company Admin ONLY (not SuperAdmin, not other Employee, not CompanyB)
+        self.client.logout()
+        self.client.login(username='emp@test.com', password='Emp@1234#')
+        emp_contacts = {c['id'] for c in self.client.get(reverse('chat_contacts_api')).json()['contacts']}
+        self.assertIn(self.coord_user.id, emp_contacts)
+        self.assertIn(self.admin.id, emp_contacts)
+        self.assertNotIn(self.superadmin.id, emp_contacts)
+        self.assertNotIn(self.emp2_user.id, emp_contacts)
+        self.assertNotIn(self.other_user.id, emp_contacts)
+
+        self.assertEqual(
+            self.client.post(reverse('chat_send_api', args=[self.superadmin.id]), {'message': 'Hi boss'}).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(reverse('chat_send_api', args=[self.emp2_user.id]), {'message': 'Peer chat'}).status_code,
+            403,
+        )
+
+    def test_messages_are_encrypted_at_rest_per_pair_isolated_and_notify_recipient(self):
+        from MITR_app.models import DirectMessage
+        from MITR_app.chat import decrypt_chat_text
+
+        secret_text = 'Confidential-Hardware-Serial-X9981'
+
+        # Employee sends message to Coordinator
+        self.client.login(username='emp@test.com', password='Emp@1234#')
+        r = self.client.post(
+            reverse('chat_send_api', args=[self.coord_user.id]),
+            data=json.dumps({'message': secret_text, 'idempotency_key': 'enc-msg-1'}),
+            content_type='application/json',
+        )
+        self.assertEqual(r.status_code, 200)
+        # Double click with same idempotency_key does not create a second message
+        self.client.post(
+            reverse('chat_send_api', args=[self.coord_user.id]),
+            data=json.dumps({'message': secret_text, 'idempotency_key': 'enc-msg-1'}),
+            content_type='application/json',
+        )
+        self.assertEqual(DirectMessage.objects.count(), 1)
+
+        dm = DirectMessage.objects.first()
+        self.assertNotIn('Confidential', dm.ciphertext)
+        self.assertNotEqual(dm.ciphertext, secret_text)
+        # Another conversation pair's key cannot decrypt this ciphertext
+        self.assertEqual(
+            decrypt_chat_text(self.emp_user.id, self.admin.id, dm.ciphertext),
+            '[Unable to decrypt message]',
+        )
+
+        # Notification created for Coordinator without leaking plaintext in DB
+        notif = Notification.objects.filter(recipient=self.coord_user).latest('id')
+        self.assertNotIn('Confidential', notif.message)
+        self.assertIn(f'open_chat={self.emp_user.id}', notif.link)
+
+        # Coordinator reads thread -> decrypts cleanly & marks both DM and notification read
+        self.client.logout()
+        self.client.login(username='coord@test.com', password='Coord@1234#')
+        poll_before = self.client.get(reverse('notifications_poll')).json()
+        self.assertEqual(poll_before['unread_chat_count'], 1)
+
+        thread_resp = self.client.get(reverse('chat_thread_api', args=[self.emp_user.id])).json()
+        self.assertEqual(len(thread_resp['messages']), 1)
+        self.assertEqual(thread_resp['messages'][0]['text'], secret_text)
+
+        dm.refresh_from_db()
+        notif.refresh_from_db()
+        self.assertTrue(dm.is_read)
+        self.assertTrue(notif.is_read)
+
+        # Company Admin opening their own thread with Coordinator NEVER sees Employee<->Coordinator private messages
+        self.client.logout()
+        self.client.login(username='admin@test.com', password='Admin@1234#')
+        adm_coord_thread = self.client.get(reverse('chat_thread_api', args=[self.coord_user.id])).json()
+        self.assertEqual(adm_coord_thread['messages'], [])
