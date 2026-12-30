@@ -1537,3 +1537,150 @@ def superadmin_panel_view(request):
         ),
     })
 
+
+@coordinator_or_admin_required
+def client_lookup_api(request):
+    """Return distinct saved client/customer profiles for instant autofill in
+    both Add Task and Add Subscription, strictly scoped to the active tenant.
+    """
+    company, _ = get_active_company(request)
+    is_all = is_superadmin_user(request.user) and company == 'ALL'
+    q = (request.GET.get('q') or '').strip().lower()
+
+    task_qs = Task.objects.all() if is_all else Task.objects.filter(employee__company=company)
+    sub_qs = Subscription.objects.all() if is_all else Subscription.objects.filter(company=company)
+
+    directory = {}
+
+    for row in (
+        task_qs.exclude(client_company__isnull=True)
+        .exclude(client_company='')
+        .order_by('-date_added')
+        .values('client_company', 'email', 'client_phone_number', 'client_address')[:500]
+    ):
+        name = (row['client_company'] or '').strip()
+        if not name or name.upper() == 'N/A':
+            continue
+        key = name.lower()
+        email = (row['email'] or '').strip()
+        phone = (row['client_phone_number'] or '').strip()
+        address = (row['client_address'] or '').strip()
+        if key not in directory:
+            directory[key] = {
+                'name': name,
+                'email': email,
+                'phone': phone,
+                'address': address,
+            }
+        else:
+            entry = directory[key]
+            if not entry['email'] and email:
+                entry['email'] = email
+            if not entry['phone'] and phone:
+                entry['phone'] = phone
+            if not entry['address'] and address:
+                entry['address'] = address
+
+    for row in (
+        sub_qs.exclude(customer_name='')
+        .order_by('-start_date')
+        .values('customer_name', 'customer_email', 'customer_phone')[:500]
+    ):
+        name = (row['customer_name'] or '').strip()
+        if not name or name.upper() == 'N/A':
+            continue
+        key = name.lower()
+        email = (row['customer_email'] or '').strip()
+        phone = (row['customer_phone'] or '').strip()
+        if key not in directory:
+            directory[key] = {
+                'name': name,
+                'email': email,
+                'phone': phone,
+                'address': '',
+            }
+        else:
+            entry = directory[key]
+            if not entry['email'] and email:
+                entry['email'] = email
+            if not entry['phone'] and phone:
+                entry['phone'] = phone
+
+    items = list(directory.values())
+    if q:
+        prefix = [c for c in items if c['name'].lower().startswith(q)]
+        substr = [c for c in items if q in c['name'].lower() and not c['name'].lower().startswith(q)]
+        items = prefix + substr
+
+    return JsonResponse({'clients': items[:100]})
+
+
+@coordinator_or_admin_required
+def reactivate_subscription(request, subscription_id):
+    """Reactivate an expired subscription in-place without creating a duplicate record."""
+    if is_superadmin_user(request.user):
+        subscription = get_object_or_404(Subscription, id=subscription_id)
+    else:
+        subscription = get_object_or_404(
+            Subscription,
+            id=subscription_id,
+            company=get_user_company(request.user),
+        )
+
+    return_params = {}
+    ret_page = (request.POST.get('return_page') or '').strip()
+    if ret_page.isdigit() and int(ret_page) > 1:
+        return_params['page'] = ret_page
+    ret_search = (request.POST.get('return_search') or '').strip()
+    if ret_search:
+        return_params['search'] = ret_search
+    return_url = reverse('subscriptions')
+    if return_params:
+        return_url = f"{return_url}?{urlencode(return_params)}"
+
+    if request.method != 'POST':
+        return redirect(return_url)
+
+    raw_end_date = (request.POST.get('end_date') or '').strip()
+    if not raw_end_date:
+        messages.error(request, 'Please choose a new end date to reactivate the subscription.')
+        return redirect(return_url)
+
+    try:
+        end_date = datetime.fromisoformat(raw_end_date)
+        if 'T' not in raw_end_date and ' ' not in raw_end_date:
+            end_date = end_date.replace(hour=23, minute=59, second=59)
+        if timezone.is_naive(end_date):
+            end_date = timezone.make_aware(end_date)
+    except ValueError:
+        messages.error(request, 'Invalid end date format.')
+        return redirect(return_url)
+
+    if end_date <= timezone.now():
+        messages.error(request, 'New end date must be in the future to reactivate the subscription.')
+        return redirect(return_url)
+
+    if not claim_submission(request):
+        return redirect(return_url)
+
+    new_reminder = (request.POST.get('ending_reminder') or '').strip()
+    valid_reminders = {choice[0] for choice in Subscription.REMINDER_CHOICES}
+    if new_reminder in valid_reminders:
+        subscription.ending_reminder = new_reminder
+
+    if 'description' in request.POST and request.POST.get('description', '').strip():
+        subscription.description = request.POST['description'].strip()
+
+    subscription.start_date = timezone.now()
+    subscription.end_date = end_date
+    subscription.reminder_sent = False
+    subscription.end_notification_sent = False
+    subscription.save()
+
+    async_task(send_subscription_confirmation_email, subscription.id)
+    messages.success(
+        request,
+        f'Subscription for {subscription.customer_name} reactivated until {timezone.localtime(end_date).strftime("%Y-%m-%d")}.',
+    )
+    return redirect(return_url)
+

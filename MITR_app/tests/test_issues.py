@@ -1125,3 +1125,100 @@ class TestFourTierSuperAdminAndCredentials(BaseTestCase):
         self.admin.refresh_from_db()
         self.assertTrue(self.admin.is_superadmin)
         self.assertEqual(self.admin.company, '')
+
+
+class TestClientAutofillAndSubscriptionReactivate(BaseTestCase):
+
+    def test_client_lookup_merges_tasks_and_subscriptions_with_strict_tenant_isolation(self):
+        # Add address to task_a so we verify full details (email + phone + address)
+        self.task_a.client_address = 'SD-135, Indirapuram, Ghaziabad'
+        self.task_a.save()
+
+        # Regular employee is blocked
+        self.client.login(username='emp@test.com', password='Emp@1234#')
+        r_emp = self.client.get(reverse('client_lookup_api'))
+        self.assertNotEqual(r_emp.status_code, 200)
+
+        # CompanyA Coordinator gets CompanyA clients from BOTH tasks & subscriptions, NEVER CompanyB
+        self.client.logout()
+        self.client.login(username='coord@test.com', password='Coord@1234#')
+        r = self.client.get(reverse('client_lookup_api'))
+        self.assertEqual(r.status_code, 200)
+        clients = r.json()['clients']
+        names = {c['name'] for c in clients}
+        self.assertIn('Client A', names)
+        self.assertIn('Customer Alpha', names)
+        self.assertNotIn('Client B', names)
+        self.assertNotIn('Customer Beta', names)
+
+        client_a_entry = next(c for c in clients if c['name'] == 'Client A')
+        self.assertEqual(client_a_entry['email'], 'client@a.com')
+        self.assertEqual(client_a_entry['phone'], '9000000004')
+        self.assertEqual(client_a_entry['address'], 'SD-135, Indirapuram, Ghaziabad')
+
+        # Prefix search query
+        rq = self.client.get(reverse('client_lookup_api') + '?q=customer')
+        q_names = [c['name'] for c in rq.json()['clients']]
+        self.assertEqual(q_names, ['Customer Alpha'])
+
+        # Both dashboard and subscriptions templates include mitr-client-autofill.js
+        self.assertIn('mitr-client-autofill.js', self.client.get(reverse('dashboard')).content.decode())
+        self.assertIn('mitr-client-autofill.js', self.client.get(reverse('subscriptions')).content.decode())
+
+    def test_expired_subscription_reactivates_in_place_without_creating_duplicate(self):
+        expired_sub = Subscription.objects.create(
+            subscription_type='TALLY ON CLOUD',
+            description='Old cycle 2025',
+            ending_reminder='1 Day',
+            customer_name='Country Holiday',
+            customer_email='ch@a.com',
+            customer_phone='9811122233',
+            end_date=timezone.now() - timedelta(days=15),
+            company='CompanyA',
+            reminder_sent=True,
+            end_notification_sent=True,
+        )
+        self.assertEqual(expired_sub.status, 'Expired')
+        total_before = Subscription.objects.count()
+
+        self.client.login(username='coord@test.com', password='Coord@1234#')
+        sub_page = self.client.get(reverse('subscriptions')).content.decode()
+        self.assertIn(f'data-sub-id="{expired_sub.id}"', sub_page)
+        self.assertIn('Reactivate', sub_page)
+
+        # Past date must be rejected without reactivating
+        past_date = (date.today() - timedelta(days=2)).strftime('%Y-%m-%d')
+        self.client.post(reverse('reactivate_subscription', args=[expired_sub.id]), {
+            'end_date': past_date,
+            'ending_reminder': '1 Week',
+        })
+        expired_sub.refresh_from_db()
+        self.assertEqual(expired_sub.status, 'Expired')
+        self.assertTrue(expired_sub.end_notification_sent)
+
+        # Valid future date reactivates the SAME subscription row in-place
+        new_end = (date.today() + timedelta(days=365)).strftime('%Y-%m-%d')
+        r_ok = self.client.post(reverse('reactivate_subscription', args=[expired_sub.id]), {
+            'end_date': new_end,
+            'ending_reminder': '1 Week',
+            'description': 'Renewed cycle 2027',
+            'return_page': '2',
+            'idempotency_key': 'reactivate-sub-1',
+        })
+        self.assertEqual(r_ok.status_code, 302)
+        self.assertEqual(r_ok.url, f"{reverse('subscriptions')}?page=2")
+        self.assertEqual(Subscription.objects.count(), total_before, 'Must NOT create a new subscription row!')
+
+        expired_sub.refresh_from_db()
+        self.assertEqual(expired_sub.status, 'Active')
+        self.assertEqual(expired_sub.ending_reminder, '1 Week')
+        self.assertEqual(expired_sub.description, 'Renewed cycle 2027')
+        self.assertFalse(expired_sub.reminder_sent, 'reminder_sent must reset to False for new cycle!')
+        self.assertFalse(expired_sub.end_notification_sent, 'end_notification_sent must reset to False for new cycle!')
+
+        # Cross-tenant reactivation is strictly blocked (404)
+        r_cross = self.client.post(reverse('reactivate_subscription', args=[self.sub_b.id]), {
+            'end_date': new_end,
+            'ending_reminder': '1 Week',
+        })
+        self.assertEqual(r_cross.status_code, 404)

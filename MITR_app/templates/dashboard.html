@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% load idempotency %}
+{% load static %}
 
 {% block title %}Task Management System{% endblock %}
 
@@ -876,7 +877,18 @@
             {% if form.description.errors %}<div class="error">{{ form.description.errors|join:", " }}</div>{% endif %}
           </div>
 
-          <div class="form-section-title">Client Information</div>
+          <div class="form-section-title" style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+            <span>Client Information</span>
+            <span id="taskAutofillBadge" style="display: none; font-size: 11.5px; font-weight: 600; color: #1b6535; background: #e6f4ea; padding: 3px 9px; border-radius: 999px; text-transform: none; letter-spacing: 0;"></span>
+          </div>
+
+          <div class="form-field">
+            <label for="client_company">Client's Company <span class="req">*</span></label>
+            <div class="input-wrap">
+              <input type="text" id="client_company" name="client_company" value="{{ form.client_company.value|default_if_none:'' }}" required placeholder="Type company name to auto-fill...">
+            </div>
+            {% if form.client_company.errors %}<div class="error">{{ form.client_company.errors|join:", " }}</div>{% endif %}
+          </div>
 
           <div class="form-field">
             <label for="email">Client's Mail <span class="req">*</span></label>
@@ -884,14 +896,6 @@
               <input type="email" id="email" name="email" value="{{ form.email.value|default_if_none:'' }}" required placeholder="contact@company.com">
             </div>
             {% if form.email.errors %}<div class="error">{{ form.email.errors|join:", " }}</div>{% endif %}
-          </div>
-
-          <div class="form-field">
-            <label for="client_company">Client's Company <span class="req">*</span></label>
-            <div class="input-wrap">
-              <input type="text" id="client_company" name="client_company" value="{{ form.client_company.value|default_if_none:'' }}" required placeholder="Company name">
-            </div>
-            {% if form.client_company.errors %}<div class="error">{{ form.client_company.errors|join:", " }}</div>{% endif %}
           </div>
 
           <div class="form-field col-span-2">
@@ -1184,4 +1188,5 @@
     });
 </script>
 {% include 'partials/credentials_modal.html' %}
+<script src="{% static 'mitr-client-autofill.js' %}"></script>
 {% endblock %}

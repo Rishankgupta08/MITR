@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% load idempotency %}
+{% load static %}
 
 {% block title %}Subscriptions - Task Management System{% endblock %}
 
@@ -263,6 +264,15 @@
     </div>
 
     <div class="container mx-auto">
+        {% if messages %}
+        <div class="mb-4 space-y-2">
+            {% for message in messages %}
+            <div style="padding: 11px 16px; border-radius: 10px; font-weight: 600; font-size: 13.5px; {% if message.tags == 'error' %}background: #fdecea; color: #b71c1c;{% else %}background: #e6f4ea; color: #1e6b34;{% endif %}">
+                {{ message }}
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
 
         <div class="bg-white rounded-lg shadow-lg overflow-hidden">
             <table class="min-w-full">
@@ -306,9 +316,26 @@
                                 Active
                             </span>
                             {% else %}
-                            <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-red-100 text-red-800">
-                                Expired
-                            </span>
+                            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-red-100 text-red-800">
+                                    Expired
+                                </span>
+                                {% if user.is_superuser or employee.coordinator %}
+                                <button
+                                    type="button"
+                                    class="reactivate-sub-btn"
+                                    data-sub-id="{{ subscription.id }}"
+                                    data-customer="{{ subscription.customer_name }}"
+                                    data-type="{{ subscription.subscription_type }}"
+                                    data-reminder="{{ subscription.ending_reminder }}"
+                                    data-description="{{ subscription.description }}"
+                                    onclick="openReactivateSubscriptionModal(this)"
+                                    style="display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; border: 1px solid #3c7a57; background: #eef7f1; color: #1b5e37; font-size: 11.5px; font-weight: 700; cursor: pointer;"
+                                    title="Reactivate this subscription without creating a duplicate">
+                                    <i class="fas fa-redo-alt" aria-hidden="true" style="font-size: 10px;"></i> Reactivate
+                                </button>
+                                {% endif %}
+                            </div>
                             {% endif %}
                             <div class="text-xs text-gray-500 mt-1">
                                 End date: {{ subscription.end_date|date:"F j, Y" }}
@@ -373,8 +400,11 @@
                   </div>
                   
                   <div>
-                      <label class="block text-sm font-medium text-gray-700">Customer Name:</label>
-                      <input type="text" name="customer_name" required class="pl-2 mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-gray-500 focus:ring-gray-500">
+                      <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                          <label class="block text-sm font-medium text-gray-700">Customer / Company Name:</label>
+                          <span id="subAutofillBadge" style="display: none; font-size: 11px; font-weight: 600; color: #1b6535; background: #e6f4ea; padding: 2px 8px; border-radius: 999px;"></span>
+                      </div>
+                      <input type="text" name="customer_name" required placeholder="Type company name to auto-fill..." class="pl-2 mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-gray-500 focus:ring-gray-500">
                   </div>
                   
                   <div>
@@ -391,6 +421,50 @@
               <div class="mt-6">
                   <button type="submit" class="w-full bg-gray-800 text-white px-4 py-2 rounded-md hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-500 focus:ring-offset-2">
                       Add Subscription
+                  </button>
+              </div>
+          </form>
+      </div>
+  </div>
+
+  <!-- Reactivate Expired Subscription Modal -->
+  <div id="reactivateSubscriptionPopup" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center" style="backdrop-filter: blur(5px); z-index: 999;" role="dialog" aria-modal="true" aria-labelledby="reactivateSubscriptionTitle">
+      <div class="bg-white rounded-lg p-7 max-w-md w-full shadow-2xl">
+          <div class="flex justify-between items-center mb-3">
+              <h2 id="reactivateSubscriptionTitle" class="text-xl font-bold text-gray-900">Reactivate Subscription</h2>
+              <button onclick="closeReactivateSubscriptionModal()" class="text-gray-500 hover:text-gray-700" aria-label="Close modal" type="button"><i class="fas fa-times" aria-hidden="true"></i></button>
+          </div>
+          <p id="reactivateSubSummary" class="text-sm text-gray-600 mb-5"></p>
+
+          <form id="reactivateSubscriptionForm" method="POST" action="">
+              {% csrf_token %}{% idempotency_token %}
+              <input type="hidden" name="return_page" value="{{ subscriptions.number }}">
+              <input type="hidden" name="return_search" value="{{ search_query }}">
+              <div class="space-y-4">
+                  <div>
+                      <label for="reactivate_end_date" class="block text-sm font-medium text-gray-700">New End Date:</label>
+                      <input type="date" id="reactivate_end_date" name="end_date" required class="pl-2 py-2 mt-1 block w-full rounded-md border border-gray-300 shadow-sm focus:border-gray-500 focus:ring-gray-500">
+                  </div>
+                  <div>
+                      <label for="reactivate_ending_reminder" class="block text-sm font-medium text-gray-700">Ending Reminder:</label>
+                      <select id="reactivate_ending_reminder" name="ending_reminder" class="pl-2 py-2 mt-1 block w-full rounded-md border border-gray-300 shadow-sm focus:border-gray-500 focus:ring-gray-500">
+                          {% for value, label in reminder_choices %}
+                          <option value="{{ value }}">{{ label }}</option>
+                          {% endfor %}
+                      </select>
+                  </div>
+                  <div>
+                      <label for="reactivate_description" class="block text-sm font-medium text-gray-700">Description / Renewal Notes:</label>
+                      <textarea id="reactivate_description" name="description" rows="3" class="pl-2 py-2 mt-1 block w-full rounded-md border border-gray-300 shadow-sm focus:border-gray-500 focus:ring-gray-500"></textarea>
+                  </div>
+              </div>
+
+              <div class="mt-6 flex gap-3 justify-end">
+                  <button type="button" onclick="closeReactivateSubscriptionModal()" class="px-4 py-2 rounded-md bg-gray-200 text-gray-800 hover:bg-gray-300 font-medium text-sm">
+                      Cancel
+                  </button>
+                  <button type="submit" style="background-color: #2f6b48;" class="text-white px-5 py-2 rounded-md hover:opacity-90 font-semibold text-sm">
+                      Reactivate Now
                   </button>
               </div>
           </form>
@@ -424,7 +498,52 @@
     document.addEventListener('keydown', function(event) {
         if (event.key === 'Escape' || event.key === 'Esc') {
             closeAddSubscriptionPopup();
+            closeReactivateSubscriptionModal();
         }
     });
+
+    function openReactivateSubscriptionModal(btn) {
+        var subId = btn.getAttribute('data-sub-id');
+        var customer = btn.getAttribute('data-customer') || '';
+        var subType = btn.getAttribute('data-type') || '';
+        var reminder = btn.getAttribute('data-reminder') || '';
+        var description = btn.getAttribute('data-description') || '';
+
+        var form = document.getElementById('reactivateSubscriptionForm');
+        form.action = '/subscriptions/' + subId + '/reactivate/';
+        document.getElementById('reactivateSubSummary').textContent =
+            'Renewing existing subscription for ' + customer + ' (' + subType + ') without creating a duplicate entry.';
+
+        var dateInput = document.getElementById('reactivate_end_date');
+        var tomorrow = new Date();
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        var defaultEnd = new Date();
+        defaultEnd.setDate(defaultEnd.getDate() + 30);
+        dateInput.min = tomorrow.toISOString().split('T')[0];
+        dateInput.value = defaultEnd.toISOString().split('T')[0];
+
+        var remSelect = document.getElementById('reactivate_ending_reminder');
+        if (reminder) {
+            for (var i = 0; i < remSelect.options.length; i++) {
+                if (remSelect.options[i].value === reminder) {
+                    remSelect.selectedIndex = i;
+                    break;
+                }
+            }
+        }
+        document.getElementById('reactivate_description').value = description;
+
+        var modal = document.getElementById('reactivateSubscriptionPopup');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+    }
+
+    function closeReactivateSubscriptionModal() {
+        var modal = document.getElementById('reactivateSubscriptionPopup');
+        if (!modal) return;
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    }
 </script>
+<script src="{% static 'mitr-client-autofill.js' %}"></script>
 {% endblock %}
