@@ -1867,7 +1867,7 @@ def chat_send_api(request, user_id):
         sender_name=sender_disp,
         sender_role=role_badge,
         title=f"New Message from {sender_disp}",
-        message="🔒 Encrypted direct message — click to open chat",
+        message="You have a new message — click to open chat",
         link=f"{base_dest}?open_chat={request.user.id}",
     )
 

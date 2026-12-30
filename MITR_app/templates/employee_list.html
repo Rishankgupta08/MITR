@@ -394,7 +394,7 @@
 
                 <div class="employee-actions {% if user.is_superuser %}with-delete{% endif %}">
                     {% if not user.is_superadmin and employee.chat_user_id and employee.chat_user_id != user.id %}
-                    <button type="button" onclick="window.openMitrChatWith({{ employee.chat_user_id }})" class="view-progress-btn" style="border: none; cursor: pointer;" title="Send encrypted direct message">
+                    <button type="button" onclick="window.openMitrChatWith({{ employee.chat_user_id }})" class="view-progress-btn" style="border: none; cursor: pointer;" title="Open chat">
                         <i class="fas fa-comments"></i> Chat
                     </button>
                     {% endif %}
