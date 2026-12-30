@@ -219,9 +219,9 @@
       <h1 style="font-size: 45px;">Subscriptions</h1>
       <div class="user-info">
         <div style="display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25;">
-          <span style="font-size: 15px; font-weight: 600; color: #121d1a;">{{ user.username }}</span>
+          <span style="font-size: 15px; font-weight: 600; color: #121d1a;">{% if user.is_superadmin and '@' in user.username %}SuperAdmin{% else %}{{ user.username }}{% endif %}</span>
           <span style="font-size: 11.5px; font-weight: 600; color: #5a6a62; letter-spacing: 0.03em;">
-            {% if is_superuser %}Admin{% elif employee.coordinator %}Coordinator{% elif is_employee %}Employee{% else %}Pending Role{% endif %}
+            {% if user.is_superadmin %}SuperAdmin{% elif is_superuser %}Admin{% elif employee.coordinator %}Coordinator{% elif is_employee %}Employee{% else %}Pending Role{% endif %}
           </span>
         </div>
         {% include "partials/notification_bell.html" %}

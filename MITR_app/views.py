@@ -1508,24 +1508,62 @@ def superadmin_panel_view(request):
             return redirect('superadmin_panel')
 
     companies = get_available_companies('')
+    search_query = (request.GET.get('search') or '').strip()
     company_cards = []
+    total_admins = 0
+    total_employees = 0
+    total_tasks = 0
+    total_subscriptions = 0
+
     for comp in companies:
         admins = list(
             User.objects.filter(company=comp, is_superuser=True, is_superadmin=False)
             .order_by('id')
         )
         emps = Employee.objects.filter(company=comp)
+        emp_count = emps.count()
+        coord_count = emps.filter(coordinator=True).count()
+        t_count = Task.objects.filter(employee__company=comp).count()
+        s_count = Subscription.objects.filter(company=comp).count()
+
+        total_admins += len(admins)
+        total_employees += emp_count
+        total_tasks += t_count
+        total_subscriptions += s_count
+
+        if search_query:
+            sq = search_query.lower()
+            admin_match = any(sq in (a.email or '').lower() for a in admins)
+            if sq not in comp.lower() and not admin_match:
+                continue
+
         company_cards.append({
             'name': comp,
             'admins': admins,
-            'coordinator_count': emps.filter(coordinator=True).count(),
-            'employee_count': emps.count(),
-            'task_count': Task.objects.filter(employee__company=comp).count(),
-            'subscription_count': Subscription.objects.filter(company=comp).count(),
+            'coordinator_count': coord_count,
+            'employee_count': emp_count,
+            'task_count': t_count,
+            'subscription_count': s_count,
         })
+
+    # Proper rank order: active companies with admins/records first, empty ones last
+    company_cards.sort(
+        key=lambda c: (
+            0 if len(c['admins']) > 0 else 1,
+            -(c['task_count'] + c['subscription_count'] + c['employee_count']),
+            -len(c['admins']),
+            c['name'].lower(),
+        )
+    )
 
     return render(request, 'superadmin_panel.html', {
         'company_cards': company_cards,
+        'total_companies': len(companies),
+        'total_admins': total_admins,
+        'total_employees': total_employees,
+        'total_tasks': total_tasks,
+        'total_subscriptions': total_subscriptions,
+        'search_query': search_query,
         'available_companies': companies,
         'selected_company': get_active_company(request)[0],
         'is_admin': True,
