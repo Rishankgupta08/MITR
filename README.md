@@ -382,6 +382,16 @@ PORT=8000
 
 4. Deploy — Railway builds the Docker image and runs `entrypoint.sh` automatically.
 
+### Deploying to an Ubuntu server with GitHub Actions
+
+The `.github/workflows/deploy.yml` workflow deploys on pushes to `main`. Configure
+these repository secrets under **Settings → Secrets and variables → Actions**:
+
+- `SSH_HOST`: server hostname or IP address
+- `SSH_USER`: SSH login user
+- `SSH_PASSWORD`: password for that SSH user
+- `SSH_PORT` (optional): SSH port; defaults to `22`
+
 ---
 
 ## 🔐 Environment Variables Reference
