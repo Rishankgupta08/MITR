@@ -1397,3 +1397,234 @@ class TestRBACEncryptedSideChat(BaseTestCase):
         self.client.login(username='admin@test.com', password='Admin@1234#')
         adm_coord_thread = self.client.get(reverse('chat_thread_api', args=[self.coord_user.id])).json()
         self.assertEqual(adm_coord_thread['messages'], [])
+
+
+from unittest.mock import patch
+
+
+class TestTaskAndSubscriptionEdit(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.admin = User.objects.create_superuser(
+            username='edit_admin@ntpl.com',
+            email='edit_admin@ntpl.com',
+            password='Admin@1234#',
+            company='NTPL',
+        )
+        self.other_admin = User.objects.create_superuser(
+            username='edit_admin@acme.com',
+            email='edit_admin@acme.com',
+            password='Admin@1234#',
+            company='ACME',
+        )
+        self.coord_user = User.objects.create_user(
+            username='edit_coord@ntpl.com',
+            email='edit_coord@ntpl.com',
+            password='Coord@1234#',
+            company='NTPL',
+        )
+        self.coord_emp = Employee.objects.create(
+            name='Coord NTPL',
+            email='edit_coord@ntpl.com',
+            phone_number='9000000001',
+            company='NTPL',
+            coordinator=True,
+        )
+        self.emp1_user = User.objects.create_user(
+            username='edit_emp1@ntpl.com',
+            email='edit_emp1@ntpl.com',
+            password='Emp@1234#',
+            company='NTPL',
+        )
+        self.emp1 = Employee.objects.create(
+            name='Emp One',
+            email='edit_emp1@ntpl.com',
+            phone_number='9000000002',
+            company='NTPL',
+        )
+        self.emp2 = Employee.objects.create(
+            name='Emp Two',
+            email='edit_emp2@ntpl.com',
+            phone_number='9000000003',
+            company='NTPL',
+        )
+        self.acme_emp = Employee.objects.create(
+            name='Acme Emp',
+            email='acme_emp@acme.com',
+            phone_number='9000000004',
+            company='ACME',
+        )
+        self.sub = Subscription.objects.create(
+            customer_name='Nescube Technology Private Limited',
+            customer_email='typo@gmail.com',
+            customer_phone='9711617104',
+            subscription_type='MITRA HOSTING',
+            description='',
+            company='NTPL',
+            start_date=timezone.now() - timedelta(days=5),
+            end_date=timezone.now() + timedelta(days=1),
+            ending_reminder='1 Day',
+            reminder_sent=True,
+            end_notification_sent=True,
+        )
+        self.task = Task.objects.create(
+            title='Old Task Title',
+            description='Old description',
+            client_company='Client A',
+            email='clienta@example.com',
+            client_phone_number='1112223333',
+            client_address='Old Address',
+            employee=self.emp1,
+            remind_every=timedelta(hours=1),
+            submission_date=date.today() - timedelta(days=1),
+            assignment_email_sent=True,
+        )
+
+    def test_edit_subscription_rbac_isolation_idempotency(self):
+        future_date = (date.today() + timedelta(days=30)).isoformat()
+
+        # Employee is blocked
+        self.client.login(username='edit_emp1@ntpl.com', password='Emp@1234#')
+        resp_emp = self.client.post(reverse('edit_subscription', args=[self.sub.id]), {
+            'customer_name': 'Hacked',
+            'customer_email': 'hack@example.com',
+            'subscription_type': 'Hacked',
+            'end_date': future_date,
+            'ending_reminder': '1 Week',
+        })
+        self.assertIn(resp_emp.status_code, (302, 403))
+        self.sub.refresh_from_db()
+        self.assertEqual(self.sub.customer_email, 'typo@gmail.com')
+
+        # Cross-tenant Admin gets 404
+        self.client.logout()
+        self.client.login(username='edit_admin@acme.com', password='Admin@1234#')
+        resp_other = self.client.post(reverse('edit_subscription', args=[self.sub.id]), {
+            'customer_name': 'Cross',
+            'customer_email': 'cross@example.com',
+            'subscription_type': 'Cross',
+            'end_date': future_date,
+            'ending_reminder': '1 Week',
+        })
+        self.assertEqual(resp_other.status_code, 404)
+
+        # Own-company Admin can edit and preserves return_page/search; idempotency prevents replay
+        self.client.logout()
+        self.client.login(username='edit_admin@ntpl.com', password='Admin@1234#')
+        resp_ok = self.client.post(reverse('edit_subscription', args=[self.sub.id]), {
+            'idempotency_key': 'sub-edit-tok-1',
+            'return_page': '2',
+            'return_search': 'Nescube',
+            'customer_name': 'Nescube Technology Pvt Ltd',
+            'customer_email': 'fixed@gmail.com',
+            'customer_phone': '9999999999',
+            'subscription_type': 'MITRA HOSTING PRO',
+            'description': 'Annual cloud hosting plan',
+            'end_date': future_date,
+            'ending_reminder': '1 Week',
+        })
+        self.assertEqual(resp_ok.status_code, 302)
+        self.assertIn('page=2', resp_ok['Location'])
+        self.assertIn('search=Nescube', resp_ok['Location'])
+
+        self.sub.refresh_from_db()
+        self.assertEqual(self.sub.customer_email, 'fixed@gmail.com')
+        self.assertEqual(self.sub.description, 'Annual cloud hosting plan')
+        self.assertEqual(self.sub.ending_reminder, '1 Week')
+        self.assertFalse(self.sub.reminder_sent)
+        self.assertFalse(self.sub.end_notification_sent)
+
+        # Replay with same idempotency key does not overwrite
+        self.client.post(reverse('edit_subscription', args=[self.sub.id]), {
+            'idempotency_key': 'sub-edit-tok-1',
+            'customer_name': 'Should Not Apply',
+            'customer_email': 'no@example.com',
+            'subscription_type': 'No',
+            'end_date': future_date,
+            'ending_reminder': '1 Day',
+        })
+        self.sub.refresh_from_db()
+        self.assertEqual(self.sub.customer_email, 'fixed@gmail.com')
+
+        # Coordinator can also edit
+        self.client.logout()
+        self.client.login(username='edit_coord@ntpl.com', password='Coord@1234#')
+        self.client.post(reverse('edit_subscription', args=[self.sub.id]), {
+            'idempotency_key': 'sub-edit-tok-2',
+            'customer_name': 'Nescube Updated By Coord',
+            'customer_email': 'coord_fixed@gmail.com',
+            'subscription_type': 'MITRA HOSTING PRO',
+            'description': 'Updated by coordinator',
+            'end_date': future_date,
+            'ending_reminder': '1 Week',
+        })
+        self.sub.refresh_from_db()
+        self.assertEqual(self.sub.customer_email, 'coord_fixed@gmail.com')
+
+    @patch('MITR_app.tasks.dispatch_initial_email_immediately')
+    def test_edit_task_rbac_isolation_reassignment(self, mock_dispatch):
+        # Employee cannot edit
+        self.client.login(username='edit_emp1@ntpl.com', password='Emp@1234#')
+        resp_emp = self.client.post(reverse('edit_task', args=[self.task.id]), {
+            'title': 'Hacked Title',
+            'client_company': 'Client A',
+            'email': 'clienta@example.com',
+            'employee': str(self.emp1.id),
+            'submission_date': date.today().isoformat(),
+            'remind_every': '1:00:00',
+        })
+        self.assertIn(resp_emp.status_code, (302, 403))
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.title, 'Old Task Title')
+
+        # Cross-tenant Admin gets 404
+        self.client.logout()
+        self.client.login(username='edit_admin@acme.com', password='Admin@1234#')
+        resp_other = self.client.post(reverse('edit_task', args=[self.task.id]), {
+            'title': 'Cross Title',
+            'client_company': 'Client A',
+            'email': 'clienta@example.com',
+            'employee': str(self.acme_emp.id),
+            'submission_date': date.today().isoformat(),
+            'remind_every': '1:00:00',
+        })
+        self.assertEqual(resp_other.status_code, 404)
+
+        # Own-company Admin edits task (including reassigning to emp2 & changing remind_every)
+        self.client.logout()
+        self.client.login(username='edit_admin@ntpl.com', password='Admin@1234#')
+        resp_ok = self.client.post(reverse('edit_task', args=[self.task.id]), {
+            'idempotency_key': 'task-edit-tok-1',
+            'title': 'Updated Task Title',
+            'description': 'Updated description',
+            'client_company': 'Client A Updated',
+            'email': 'updated_client@example.com',
+            'client_phone_number': '8888888888',
+            'client_address': 'New Office Address',
+            'employee': str(self.emp2.id),
+            'submission_date': self.task.submission_date.isoformat(),
+            'remind_every': '1 day, 0:00:00',
+        })
+        self.assertEqual(resp_ok.status_code, 302)
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.title, 'Updated Task Title')
+        self.assertEqual(self.task.client_company, 'Client A Updated')
+        self.assertEqual(self.task.employee_id, self.emp2.id)
+        self.assertEqual(self.task.remind_every, timedelta(days=1))
+        self.assertFalse(self.task.assignment_email_sent)
+        mock_dispatch.assert_called_once_with(self.task.id)
+
+        # Cross-company employee assignment is rejected
+        resp_bad_emp = self.client.post(reverse('edit_task', args=[self.task.id]), {
+            'idempotency_key': 'task-edit-tok-2',
+            'title': 'Should Not Change',
+            'client_company': 'Client A',
+            'email': 'updated_client@example.com',
+            'employee': str(self.acme_emp.id),
+            'submission_date': self.task.submission_date.isoformat(),
+            'remind_every': '1:00:00',
+        })
+        self.assertEqual(resp_bad_emp.status_code, 302)
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.employee_id, self.emp2.id)
+        self.assertEqual(self.task.title, 'Updated Task Title')

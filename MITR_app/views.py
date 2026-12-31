@@ -8,6 +8,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.dateparse import parse_duration
 from .models import Task, Employee, Subscription, TaskComment, Notification, SubmissionToken, DirectMessage
 from django.db import transaction, IntegrityError
 from urllib.parse import urlencode
@@ -21,6 +22,7 @@ from django.utils.timezone import now
 import os
 import xlsxwriter
 from django.utils import timezone
+from django.utils.dateparse import parse_duration
 from django.db.models import F
 import pytz
 from django.core.paginator import Paginator
@@ -850,6 +852,9 @@ def task_view(request, task_id):
 
     comments = task.comments.select_related('author').all()
 
+    company_scope = task.employee.company if task.employee_id else get_user_company(user)
+    company_employees = Employee.objects.filter(company=company_scope).order_by('name') if company_scope else Employee.objects.all().order_by('name')
+
     context = {
         'task': task,
         'comments': comments,
@@ -860,6 +865,8 @@ def task_view(request, task_id):
         'is_employee': is_employee,
         'form': form,
         'employee': employee,
+        'company_employees': company_employees,
+        'remind_choices': Task.REMIND_CHOICES,
         'dashboard_url': get_dashboard_return_url(request),
     }
     return render(request, 'task_view.html', context)
@@ -1738,6 +1745,167 @@ def reactivate_subscription(request, subscription_id):
         f'Subscription for {subscription.customer_name} reactivated until {timezone.localtime(end_date).strftime("%Y-%m-%d")}.',
     )
     return redirect(return_url)
+
+
+@coordinator_or_admin_required
+def edit_subscription(request, subscription_id):
+    """Edit an existing subscription's details in-place (Admin / Coordinator only)."""
+    if is_superadmin_user(request.user):
+        subscription = get_object_or_404(Subscription, id=subscription_id)
+    else:
+        subscription = get_object_or_404(
+            Subscription,
+            id=subscription_id,
+            company=get_user_company(request.user),
+        )
+
+    return_params = {}
+    ret_page = (request.POST.get('return_page') or '').strip()
+    if ret_page.isdigit() and int(ret_page) > 1:
+        return_params['page'] = ret_page
+    ret_search = (request.POST.get('return_search') or '').strip()
+    if ret_search:
+        return_params['search'] = ret_search
+    return_url = reverse('subscriptions')
+    if return_params:
+        return_url = f"{return_url}?{urlencode(return_params)}"
+
+    if request.method != 'POST':
+        return redirect(return_url)
+
+    customer_name = (request.POST.get('customer_name') or '').strip()
+    customer_email = (request.POST.get('customer_email') or '').strip()
+    customer_phone = (request.POST.get('customer_phone') or '').strip()
+    subscription_type = (request.POST.get('subscription_type') or '').strip()
+    description = (request.POST.get('description') or '').strip()
+    raw_end_date = (request.POST.get('end_date') or '').strip()
+    ending_reminder = (request.POST.get('ending_reminder') or '').strip()
+
+    if not customer_name or not customer_email or not subscription_type or not raw_end_date:
+        messages.error(request, 'Customer name, email, subscription name, and end date are required.')
+        return redirect(return_url)
+
+    try:
+        end_date = datetime.fromisoformat(raw_end_date)
+        if 'T' not in raw_end_date and ' ' not in raw_end_date:
+            end_date = end_date.replace(hour=23, minute=59, second=59)
+        if timezone.is_naive(end_date):
+            end_date = timezone.make_aware(end_date)
+    except ValueError:
+        messages.error(request, 'Invalid end date format.')
+        return redirect(return_url)
+
+    valid_reminders = {choice[0] for choice in Subscription.REMINDER_CHOICES}
+    if ending_reminder not in valid_reminders:
+        ending_reminder = subscription.ending_reminder
+
+    if not claim_submission(request):
+        return redirect(return_url)
+
+    end_changed = (subscription.end_date != end_date) or (subscription.ending_reminder != ending_reminder)
+
+    subscription.customer_name = customer_name
+    subscription.customer_email = customer_email
+    subscription.customer_phone = customer_phone
+    subscription.subscription_type = subscription_type
+    subscription.description = description
+    subscription.end_date = end_date
+    subscription.ending_reminder = ending_reminder
+
+    if end_changed and end_date > timezone.now():
+        subscription.reminder_sent = False
+        subscription.end_notification_sent = False
+
+    subscription.save()
+    messages.success(request, f'Subscription for {subscription.customer_name} updated successfully.')
+    return redirect(return_url)
+
+
+@coordinator_or_admin_required
+def edit_task_view(request, task_id):
+    """Edit an existing task's details in-place (Admin / Coordinator only)."""
+    task = get_company_task_or_404(request, task_id)
+
+    if request.method != 'POST':
+        return redirect('task_view', task_id=task.id)
+
+    title = (request.POST.get('title') or '').strip()
+    description = (request.POST.get('description') or '').strip()
+    client_company = (request.POST.get('client_company') or '').strip()
+    email = (request.POST.get('email') or '').strip()
+    client_phone_number = (request.POST.get('client_phone_number') or '').strip()
+    client_address = (request.POST.get('client_address') or '').strip()
+    raw_employee_id = (request.POST.get('employee') or '').strip()
+    raw_submission_date = (request.POST.get('submission_date') or '').strip()
+    raw_remind_every = (request.POST.get('remind_every') or '').strip()
+
+    if not title or not client_company or not email or not raw_employee_id or not raw_submission_date:
+        messages.error(request, 'Task title, client company, client email, assigned employee, and deadline are required.')
+        return redirect('task_view', task_id=task.id)
+
+    try:
+        new_submission_date = date.fromisoformat(raw_submission_date)
+    except ValueError:
+        messages.error(request, 'Invalid deadline date format.')
+        return redirect('task_view', task_id=task.id)
+
+    company_scope = task.employee.company if task.employee_id else get_user_company(request.user)
+    if company_scope:
+        new_employee = Employee.objects.filter(id=raw_employee_id, company=company_scope).first()
+    else:
+        new_employee = Employee.objects.filter(id=raw_employee_id).first()
+
+    if not new_employee:
+        messages.error(request, 'Selected employee is invalid or belongs to another company.')
+        return redirect('task_view', task_id=task.id)
+
+    parsed_remind = parse_duration(raw_remind_every) if raw_remind_every else None
+    if not parsed_remind or parsed_remind <= timedelta(0):
+        parsed_remind = task.remind_every
+
+    if not claim_submission(request):
+        return redirect('task_view', task_id=task.id)
+
+    old_employee_id = task.employee_id
+    old_remind_every = task.remind_every
+
+    task.title = title
+    task.description = description
+    task.client_company = client_company
+    task.email = email
+    task.client_phone_number = client_phone_number
+    task.client_address = client_address
+    task.employee = new_employee
+    task.submission_date = new_submission_date
+    task.remind_every = parsed_remind
+
+    if parsed_remind != old_remind_every:
+        task.next_reminder_date = timezone.now() + parsed_remind
+
+    employee_changed = (old_employee_id != new_employee.id)
+    if employee_changed:
+        task.assignment_email_sent = False
+
+    task.save()
+
+    if employee_changed:
+        from .tasks import dispatch_initial_email_immediately
+        dispatch_initial_email_immediately(task.id)
+        actor_emp = Employee.objects.filter(email=request.user.email).first()
+        display_name = actor_emp.name if actor_emp else (request.user.username or request.user.email)
+        role_label = 'SuperAdmin' if is_superadmin_user(request.user) else ('Admin' if request.user.is_superuser else 'Coordinator')
+        create_task_notifications(
+            task=task,
+            actor_user=request.user,
+            sender_name=display_name,
+            sender_role=role_label,
+            title=f"Task Assigned: {task.title}",
+            message=f"{display_name} assigned this task to you.",
+            notify_target='employee',
+        )
+
+    messages.success(request, f'Task "{task.title}" updated successfully.')
+    return redirect('task_view', task_id=task.id)
 
 
 @login_required

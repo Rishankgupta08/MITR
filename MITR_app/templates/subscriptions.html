@@ -311,12 +311,12 @@
                             <span class="text-sm text-gray-900">{{ subscription.ending_reminder }}</span>
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap">
-                            {% if subscription.status == 'Active' %}
-                            <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800">
-                                Active
-                            </span>
-                            {% else %}
                             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                {% if subscription.status == 'Active' %}
+                                <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800">
+                                    Active
+                                </span>
+                                {% else %}
                                 <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-red-100 text-red-800">
                                     Expired
                                 </span>
@@ -335,8 +335,26 @@
                                     <i class="fas fa-redo-alt" aria-hidden="true" style="font-size: 10px;"></i> Reactivate
                                 </button>
                                 {% endif %}
+                                {% endif %}
+                                {% if user.is_superuser or employee.coordinator %}
+                                <button
+                                    type="button"
+                                    class="edit-sub-btn"
+                                    data-sub-id="{{ subscription.id }}"
+                                    data-customer="{{ subscription.customer_name }}"
+                                    data-email="{{ subscription.customer_email }}"
+                                    data-phone="{{ subscription.customer_phone|default:'' }}"
+                                    data-type="{{ subscription.subscription_type }}"
+                                    data-description="{{ subscription.description }}"
+                                    data-end-date="{{ subscription.end_date|date:'Y-m-d' }}"
+                                    data-reminder="{{ subscription.ending_reminder }}"
+                                    onclick="openEditSubscriptionModal(this)"
+                                    style="display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; border: 1px solid #cbd5e1; background: #f8fafc; color: #334155; font-size: 11.5px; font-weight: 700; cursor: pointer;"
+                                    title="Edit subscription details">
+                                    <i class="fas fa-edit" aria-hidden="true" style="font-size: 10px;"></i> Edit
+                                </button>
+                                {% endif %}
                             </div>
-                            {% endif %}
                             <div class="text-xs text-gray-500 mt-1">
                                 End date: {{ subscription.end_date|date:"F j, Y" }}
                             </div>
@@ -470,6 +488,65 @@
           </form>
       </div>
   </div>
+
+  <!-- Edit Subscription Modal -->
+  <div id="editSubscriptionPopup" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center" style="backdrop-filter: blur(5px); z-index: 999;" role="dialog" aria-modal="true" aria-labelledby="editSubscriptionTitle">
+      <div class="bg-white rounded-lg p-7 max-w-md w-full shadow-2xl" style="max-height: 92vh; overflow-y: auto;">
+          <div class="flex justify-between items-center mb-4">
+              <h2 id="editSubscriptionTitle" class="text-xl font-bold text-gray-900">Edit Subscription</h2>
+              <button onclick="closeEditSubscriptionModal()" class="text-gray-500 hover:text-gray-700" aria-label="Close modal" type="button"><i class="fas fa-times" aria-hidden="true"></i></button>
+          </div>
+
+          <form id="editSubscriptionForm" method="POST" action="">
+              {% csrf_token %}{% idempotency_token %}
+              <input type="hidden" name="return_page" value="{{ subscriptions.number }}">
+              <input type="hidden" name="return_search" value="{{ search_query }}">
+              <div class="space-y-4">
+                  <div>
+                      <label for="edit_customer_name" class="block text-sm font-medium text-gray-700">Customer Name:</label>
+                      <input type="text" id="edit_customer_name" name="customer_name" required class="pl-2 py-2 mt-1 block w-full rounded-md border border-gray-300 shadow-sm focus:border-gray-500 focus:ring-gray-500">
+                  </div>
+                  <div>
+                      <label for="edit_customer_email" class="block text-sm font-medium text-gray-700">Customer Email:</label>
+                      <input type="email" id="edit_customer_email" name="customer_email" required class="pl-2 py-2 mt-1 block w-full rounded-md border border-gray-300 shadow-sm focus:border-gray-500 focus:ring-gray-500">
+                  </div>
+                  <div>
+                      <label for="edit_customer_phone" class="block text-sm font-medium text-gray-700">Customer Phone:</label>
+                      <input type="text" id="edit_customer_phone" name="customer_phone" class="pl-2 py-2 mt-1 block w-full rounded-md border border-gray-300 shadow-sm focus:border-gray-500 focus:ring-gray-500">
+                  </div>
+                  <div>
+                      <label for="edit_subscription_type" class="block text-sm font-medium text-gray-700">Subscription:</label>
+                      <input type="text" id="edit_subscription_type" name="subscription_type" required class="pl-2 py-2 mt-1 block w-full rounded-md border border-gray-300 shadow-sm focus:border-gray-500 focus:ring-gray-500">
+                  </div>
+                  <div>
+                      <label for="edit_description" class="block text-sm font-medium text-gray-700">Description:</label>
+                      <textarea id="edit_description" name="description" rows="3" class="pl-2 py-2 mt-1 block w-full rounded-md border border-gray-300 shadow-sm focus:border-gray-500 focus:ring-gray-500"></textarea>
+                  </div>
+                  <div>
+                      <label for="edit_end_date" class="block text-sm font-medium text-gray-700">End Date:</label>
+                      <input type="date" id="edit_end_date" name="end_date" required class="pl-2 py-2 mt-1 block w-full rounded-md border border-gray-300 shadow-sm focus:border-gray-500 focus:ring-gray-500">
+                  </div>
+                  <div>
+                      <label for="edit_ending_reminder" class="block text-sm font-medium text-gray-700">Ending Reminder:</label>
+                      <select id="edit_ending_reminder" name="ending_reminder" class="pl-2 py-2 mt-1 block w-full rounded-md border border-gray-300 shadow-sm focus:border-gray-500 focus:ring-gray-500">
+                          {% for value, label in reminder_choices %}
+                          <option value="{{ value }}">{{ label }}</option>
+                          {% endfor %}
+                      </select>
+                  </div>
+              </div>
+
+              <div class="mt-6 flex gap-3 justify-end">
+                  <button type="button" onclick="closeEditSubscriptionModal()" class="px-4 py-2 rounded-md bg-gray-200 text-gray-800 hover:bg-gray-300 font-medium text-sm">
+                      Cancel
+                  </button>
+                  <button type="submit" style="background-color: #2f6b48;" class="text-white px-5 py-2 rounded-md hover:opacity-90 font-semibold text-sm">
+                      Save Changes
+                  </button>
+              </div>
+          </form>
+      </div>
+  </div>
 {% endblock %}
 
 {% block extra_js %}
@@ -499,6 +576,7 @@
         if (event.key === 'Escape' || event.key === 'Esc') {
             closeAddSubscriptionPopup();
             closeReactivateSubscriptionModal();
+            closeEditSubscriptionModal();
         }
     });
 
@@ -540,6 +618,41 @@
 
     function closeReactivateSubscriptionModal() {
         var modal = document.getElementById('reactivateSubscriptionPopup');
+        if (!modal) return;
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    }
+
+    function openEditSubscriptionModal(btn) {
+        var subId = btn.getAttribute('data-sub-id');
+        var form = document.getElementById('editSubscriptionForm');
+        form.action = '/subscriptions/' + subId + '/edit/';
+
+        document.getElementById('edit_customer_name').value = btn.getAttribute('data-customer') || '';
+        document.getElementById('edit_customer_email').value = btn.getAttribute('data-email') || '';
+        document.getElementById('edit_customer_phone').value = btn.getAttribute('data-phone') || '';
+        document.getElementById('edit_subscription_type').value = btn.getAttribute('data-type') || '';
+        document.getElementById('edit_description').value = btn.getAttribute('data-description') || '';
+        document.getElementById('edit_end_date').value = btn.getAttribute('data-end-date') || '';
+
+        var reminder = btn.getAttribute('data-reminder') || '';
+        var remSelect = document.getElementById('edit_ending_reminder');
+        if (reminder) {
+            for (var i = 0; i < remSelect.options.length; i++) {
+                if (remSelect.options[i].value === reminder) {
+                    remSelect.selectedIndex = i;
+                    break;
+                }
+            }
+        }
+
+        var modal = document.getElementById('editSubscriptionPopup');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+    }
+
+    function closeEditSubscriptionModal() {
+        var modal = document.getElementById('editSubscriptionPopup');
         if (!modal) return;
         modal.classList.add('hidden');
         modal.classList.remove('flex');
