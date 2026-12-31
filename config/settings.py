@@ -264,15 +264,17 @@ Q_CLUSTER = {
 LOGIN_URL = 'login_register'
 CSRF_FAILURE_VIEW = 'MITR_app.views.csrf_failure_view'
 
-from decouple import config as env_config
+ENABLE_HTTPS = config('ENABLE_HTTPS', default=(not DEBUG), cast=bool)
 
 if not DEBUG:
-    SECURE_SSL_REDIRECT = True
-    SESSION_COOKIE_SECURE = True
-    CSRF_COOKIE_SECURE = True
     SECURE_BROWSER_XSS_FILTER = True
     SECURE_CONTENT_TYPE_NOSNIFF = True
     X_FRAME_OPTIONS = 'DENY'
+
+if ENABLE_HTTPS:
+    SECURE_SSL_REDIRECT = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
     SECURE_HSTS_SECONDS = 31536000
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = True
